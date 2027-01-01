@@ -1,0 +1,2400 @@
+/**
+ * Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi
+ * Ana Uygulama Modülü (Auth, Admin Paneli, Öğretim Görevlisi Paneli, Excel, PWA)
+ */
+(function () {
+  'use strict';
+
+  const GRADES = [1, 2, 3, 4];
+  const SECTIONS = ['A', 'B', 'C'];
+  const STUDENTS_PAGE_SIZE = 50;
+
+  // --------------------------------------------------------------------------
+  // UYGULAMA DURUMU (STATE)
+  // --------------------------------------------------------------------------
+  const state = {
+    sb: null,
+    user: null,
+    profile: null,
+    activeAdminTab: 'dashboard',
+    activeLecturerTab: 'take',
+
+    // Ortak ve Admin verileri
+    departments: [],
+    profiles: [],
+    students: [],
+    assignments: [],
+    sessions: [],
+
+    // Öğrenci tablosu sayfalama
+    studentsPage: 1,
+
+    // Excel toplu yükleme önizleme durumu
+    importParsedRows: [],
+    importInvalidErrors: [],
+    importMissingDepts: [],
+
+    // Öğretim görevlisi yoklama alma durumu
+    lecturerAssignments: [],
+    lecturerClassCounts: new Map(),
+    lecturerSessions: [],
+    activeAssignment: null,
+    takingStudents: [],
+    attendanceMap: new Map(),
+    takingStatusFilter: null, // null | 'present' | 'absent' | 'excused'
+    takingSearchQuery: '',
+
+    // Açık detay modalı
+    detailSession: null,
+    detailActiveTab: 'all',
+
+    // Onay modalı geri çağrısı
+    pendingConfirmCallback: null,
+
+    // PWA kurulum istemi
+    deferredInstallPrompt: null
+  };
+
+  // Bootstrap Modal örnekleri
+  const modals = {};
+
+  // --------------------------------------------------------------------------
+  // YARDIMCI FONKSİYONLAR
+  // --------------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+  const t = (key, params) => window.I18N.t(key, params);
+
+  function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showLoader(visible) {
+    const loader = $('global-loader');
+    if (!loader) return;
+    loader.classList.toggle('d-none', !visible);
+  }
+
+  function showToast(message, type = 'success') {
+    const container = $('toast-container');
+    if (!container) return;
+
+    const bgMap = {
+      success: 'text-bg-success',
+      danger: 'text-bg-danger',
+      warning: 'text-bg-warning',
+      info: 'text-bg-primary'
+    };
+    const iconMap = {
+      success: 'bi-check-circle-fill',
+      danger: 'bi-exclamation-octagon-fill',
+      warning: 'bi-exclamation-triangle-fill',
+      info: 'bi-info-circle-fill'
+    };
+
+    const toastEl = document.createElement('div');
+    toastEl.className = `toast align-items-center border-0 shadow ${bgMap[type] || bgMap.info}`;
+    toastEl.setAttribute('role', 'alert');
+    toastEl.setAttribute('aria-live', 'assertive');
+    toastEl.setAttribute('aria-atomic', 'true');
+    toastEl.innerHTML = `
+      <div class="d-flex">
+        <div class="toast-body d-flex align-items-center gap-2 fw-medium">
+          <i class="bi ${iconMap[type] || iconMap.info}"></i>
+          <span>${escapeHtml(message)}</span>
+        </div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+      </div>
+    `;
+    container.appendChild(toastEl);
+
+    const toast = new bootstrap.Toast(toastEl, { delay: 3600 });
+    toast.show();
+    toastEl.addEventListener('hidden.bs.toast', () => toastEl.remove());
+  }
+
+  function openConfirmModal(message, onConfirm) {
+    $('confirm-modal-message').textContent = message;
+    state.pendingConfirmCallback = onConfirm;
+    modals.confirm.show();
+  }
+
+  function getDepartmentName(deptId) {
+    const dept = state.departments.find((d) => d.id === deptId);
+    return dept ? dept.name : '-';
+  }
+
+  function getProfileName(userId) {
+    const prof = state.profiles.find((p) => p.id === userId);
+    if (prof) return prof.full_name || prof.email || '-';
+    if (state.profile && state.profile.id === userId) return state.profile.full_name || '-';
+    return '-';
+  }
+
+  function isSameLocalDay(isoString, refDate = new Date()) {
+    if (!isoString) return false;
+    const d = new Date(isoString);
+    return (
+      d.getFullYear() === refDate.getFullYear() &&
+      d.getMonth() === refDate.getMonth() &&
+      d.getDate() === refDate.getDate()
+    );
+  }
+
+  function toLocalYmd(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function setButtonLoading(btn, isLoading, loadingText) {
+    if (!btn) return;
+    if (isLoading) {
+      btn.dataset.originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span>${escapeHtml(loadingText || t('loading'))}`;
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.originalHtml) {
+        btn.innerHTML = btn.dataset.originalHtml;
+        delete btn.dataset.originalHtml;
+      }
+    }
+  }
+
+  function formatSupabaseError(error) {
+    if (!error) return t('err_network');
+    const msg = error.message || '';
+    if (msg.includes('Invalid login credentials')) return t('auth_err_invalid');
+    if (msg.includes('Email not confirmed')) return t('auth_err_unconfirmed');
+    if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) return t('err_network');
+    return t('err_generic', { msg });
+  }
+
+  /**
+   * Supabase PostgREST 1000 satır limitini aşmak için tüm kayıtları parça parça çeker.
+   */
+  async function fetchAllRows(buildQuery, pageSize = 1000) {
+    const all = [];
+    let from = 0;
+    while (true) {
+      const to = from + pageSize - 1;
+      const { data, error } = await buildQuery().range(from, to);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      all.push(...data);
+      if (data.length < pageSize) break;
+      from += pageSize;
+    }
+    return all;
+  }
+
+  /**
+   * Select kutularını mevcut seçimi koruyarak doldurur.
+   */
+  function populateSelect(selectEl, options, placeholderText = null) {
+    if (!selectEl) return;
+    const prevValue = selectEl.value;
+    selectEl.innerHTML = '';
+
+    if (placeholderText !== null) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = placeholderText;
+      selectEl.appendChild(opt);
+    }
+
+    options.forEach(({ value, label }) => {
+      const opt = document.createElement('option');
+      opt.value = String(value);
+      opt.textContent = label;
+      selectEl.appendChild(opt);
+    });
+
+    if (prevValue && Array.from(selectEl.options).some((o) => o.value === prevValue)) {
+      selectEl.value = prevValue;
+    }
+  }
+
+  function populateAllAcademicDropdowns() {
+    const deptOpts = state.departments.map((d) => ({ value: d.id, label: d.name }));
+    const gradeOpts = GRADES.map((g) => ({ value: g, label: window.I18N.formatGrade(g) }));
+    const sectionOpts = SECTIONS.map((s) => ({ value: s, label: window.I18N.formatSection(s) }));
+    const lecturerOpts = state.profiles.map((p) => ({
+      value: p.id,
+      label: `${p.full_name}${p.role === 'admin' ? ` (${t('role_admin')})` : ''}${p.email ? ` — ${p.email}` : ''}`
+    }));
+
+    // Öğrenci Filtreleri
+    populateSelect($('filter-student-dept'), deptOpts, t('all_departments'));
+    populateSelect($('filter-student-grade'), gradeOpts, t('all_grades'));
+    populateSelect($('filter-student-section'), sectionOpts, t('all_sections'));
+
+    // Öğrenci Ekle/Düzenle Modalı
+    populateSelect($('student-dept'), deptOpts, t('select_department'));
+    populateSelect($('student-grade'), gradeOpts, t('select_grade'));
+    populateSelect($('student-section'), sectionOpts, t('select_section'));
+
+    // Atama Formu ve Filtresi
+    populateSelect($('assign-lecturer'), lecturerOpts, t('select_lecturer'));
+    populateSelect($('assign-department'), deptOpts, t('select_department'));
+    populateSelect($('assign-grade'), gradeOpts, t('select_grade'));
+    populateSelect($('assign-section'), sectionOpts, t('select_section'));
+    populateSelect($('filter-assignments-lecturer'), lecturerOpts, t('all_lecturers'));
+
+    // Kullanıcı Düzenle Modalı
+    populateSelect($('edit-user-dept'), deptOpts, t('none'));
+
+    // Rapor Filtreleri
+    populateSelect($('report-dept'), deptOpts, t('all_departments'));
+    populateSelect($('report-grade'), gradeOpts, t('all_grades'));
+    populateSelect($('report-section'), sectionOpts, t('all_sections'));
+    populateSelect($('report-lecturer'), lecturerOpts, t('all_lecturers'));
+  }
+
+  // --------------------------------------------------------------------------
+  // PWA & SERVICE WORKER
+  // --------------------------------------------------------------------------
+  function initPWA() {
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      document.querySelectorAll('.pwa-install-btn').forEach((btn) => btn.classList.remove('d-none'));
+    });
+
+    window.addEventListener('appinstalled', () => {
+      state.deferredInstallPrompt = null;
+      document.querySelectorAll('.pwa-install-btn').forEach((btn) => btn.classList.add('d-none'));
+    });
+
+    document.querySelectorAll('.pwa-install-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!state.deferredInstallPrompt) return;
+        state.deferredInstallPrompt.prompt();
+        await state.deferredInstallPrompt.userChoice;
+        state.deferredInstallPrompt = null;
+        document.querySelectorAll('.pwa-install-btn').forEach((b) => b.classList.add('d-none'));
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // KİMLİK DOĞRULAMA (AUTH)
+  // --------------------------------------------------------------------------
+  function showAuthAlert(message, type = 'danger') {
+    const box = $('auth-alert');
+    box.className = `alert alert-${type} rounded-3 small py-2 px-3 mb-3`;
+    box.textContent = message;
+  }
+
+  function clearAuthAlert() {
+    const box = $('auth-alert');
+    box.className = 'alert d-none rounded-3 small py-2 px-3 mb-3';
+    box.textContent = '';
+  }
+
+  function switchAuthMode(mode) {
+    clearAuthAlert();
+    const isSignin = mode === 'signin';
+    $('tab-signin-btn').classList.toggle('active', isSignin);
+    $('tab-signup-btn').classList.toggle('active', !isSignin);
+    $('signin-form').classList.toggle('d-none', !isSignin);
+    $('signup-form').classList.toggle('d-none', isSignin);
+  }
+
+  async function handleSignIn(e) {
+    e.preventDefault();
+    clearAuthAlert();
+
+    if (!state.sb) {
+      showAuthAlert(t('config_warning_body'), 'warning');
+      return;
+    }
+
+    const email = $('signin-email').value.trim();
+    const password = $('signin-password').value;
+    if (!email || !password) {
+      showAuthAlert(t('err_required'));
+      return;
+    }
+
+    const btn = $('signin-submit-btn');
+    setButtonLoading(btn, true, t('loading'));
+    try {
+      const { data, error } = await state.sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        showAuthAlert(formatSupabaseError(error));
+        return;
+      }
+      if (data && data.user) {
+        await loadAuthenticatedUser(data.user, true);
+      }
+    } catch (err) {
+      showAuthAlert(formatSupabaseError(err));
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  async function handleSignUp(e) {
+    e.preventDefault();
+    clearAuthAlert();
+
+    if (!state.sb) {
+      showAuthAlert(t('config_warning_body'), 'warning');
+      return;
+    }
+
+    const fullName = $('signup-fullname').value.trim();
+    const email = $('signup-email').value.trim();
+    const password = $('signup-password').value;
+
+    if (!fullName || !email || !password) {
+      showAuthAlert(t('err_required'));
+      return;
+    }
+    if (password.length < 6) {
+      showAuthAlert(t('auth_err_password_len'));
+      return;
+    }
+
+    const btn = $('signup-submit-btn');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      const { data, error } = await state.sb.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName }
+        }
+      });
+
+      if (error) {
+        showAuthAlert(formatSupabaseError(error));
+        return;
+      }
+
+      if (data && data.session && data.user) {
+        showAuthAlert(t('auth_signup_success_login'), 'success');
+        await loadAuthenticatedUser(data.user, true);
+      } else {
+        $('signup-form').reset();
+        switchAuthMode('signin');
+        showAuthAlert(t('auth_signup_success_confirm'), 'success');
+      }
+    } catch (err) {
+      showAuthAlert(formatSupabaseError(err));
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  async function handleLogout() {
+    if (!state.sb) return;
+    showLoader(true);
+    try {
+      await state.sb.auth.signOut();
+    } catch {
+      // ignore signout network errors
+    } finally {
+      resetToAuthView();
+      showLoader(false);
+      showToast(t('auth_logged_out'), 'info');
+    }
+  }
+
+  function resetToAuthView() {
+    state.user = null;
+    state.profile = null;
+    state.activeAssignment = null;
+    state.takingStudents = [];
+    state.attendanceMap.clear();
+    $('app-shell').classList.add('d-none');
+    $('admin-view').classList.add('d-none');
+    $('lecturer-view').classList.add('d-none');
+    $('auth-view').classList.remove('d-none');
+    $('signin-form').reset();
+    clearAuthAlert();
+  }
+
+  function updateNavbarIdentity() {
+    if (!state.profile) return;
+    $('nav-user-name').textContent = state.profile.full_name || state.user?.email || '';
+    const badge = $('nav-role-badge');
+    const isAdmin = state.profile.role === 'admin';
+    badge.textContent = isAdmin ? t('role_admin') : t('role_lecturer');
+    badge.className = isAdmin
+      ? 'badge rounded-pill bg-primary-subtle text-primary'
+      : 'badge rounded-pill bg-success-subtle text-success';
+  }
+
+  async function loadAuthenticatedUser(user, showWelcome = false) {
+    showLoader(true);
+    try {
+      const { data: profile, error } = await state.sb
+        .from('profiles')
+        .select('id, email, full_name, role, department_id')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!profile) {
+        await state.sb.auth.signOut();
+        resetToAuthView();
+        showAuthAlert(t('auth_err_profile_missing'));
+        return;
+      }
+
+      state.user = user;
+      state.profile = profile;
+      updateNavbarIdentity();
+
+      $('auth-view').classList.add('d-none');
+      $('app-shell').classList.remove('d-none');
+
+      if (profile.role === 'admin') {
+        $('lecturer-view').classList.add('d-none');
+        $('admin-view').classList.remove('d-none');
+        await loadAdminData();
+        switchAdminTab(state.activeAdminTab || 'dashboard');
+      } else {
+        $('admin-view').classList.add('d-none');
+        $('lecturer-view').classList.remove('d-none');
+        await loadLecturerData();
+        switchLecturerTab('take');
+      }
+
+      if (showWelcome) {
+        showToast(t('auth_welcome', { name: profile.full_name }), 'success');
+      }
+    } catch (err) {
+      resetToAuthView();
+      showAuthAlert(formatSupabaseError(err));
+    } finally {
+      showLoader(false);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMİN PANELİ: VERİ YÜKLEME VE SEKMELER
+  // --------------------------------------------------------------------------
+  async function loadAdminData() {
+    const [deptRes, profRes, students, assignRes, sessions] = await Promise.all([
+      state.sb.from('departments').select('id, name, created_at').order('name', { ascending: true }),
+      state.sb.from('profiles').select('id, email, full_name, role, department_id, created_at').order('full_name', { ascending: true }),
+      fetchAllRows(() =>
+        state.sb
+          .from('students')
+          .select('id, student_no, full_name, department_id, grade, section, created_at')
+          .order('student_no', { ascending: true })
+      ),
+      state.sb
+        .from('lecturer_assignments')
+        .select('id, lecturer_id, department_id, grade, section, course_name, created_at')
+        .order('created_at', { ascending: false }),
+      fetchAllRows(() =>
+        state.sb
+          .from('attendance_sessions')
+          .select('id, created_at, lecturer_id, department_id, grade, section, course_name, present_count, absent_count, excused_count, details')
+          .order('created_at', { ascending: false })
+      )
+    ]);
+
+    if (deptRes.error) throw deptRes.error;
+    if (profRes.error) throw profRes.error;
+    if (assignRes.error) throw assignRes.error;
+
+    state.departments = deptRes.data || [];
+    state.profiles = profRes.data || [];
+    state.students = students || [];
+    state.assignments = assignRes.data || [];
+    state.sessions = sessions || [];
+
+    populateAllAcademicDropdowns();
+    renderAdminAll();
+  }
+
+  function renderAdminAll() {
+    renderAdminDashboard();
+    renderStudentsTable();
+    renderDepartmentsList();
+    renderAssignmentsTable();
+    renderUsersTable();
+    renderReportsTable();
+  }
+
+  function switchAdminTab(tabName) {
+    state.activeAdminTab = tabName;
+    document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-admin-tab') === tabName);
+    });
+    document.querySelectorAll('.admin-tab-pane').forEach((pane) => {
+      pane.classList.toggle('d-none', pane.id !== `admin-tab-${tabName}`);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMİN TAB 1: DASHBOARD (ÖZET)
+  // --------------------------------------------------------------------------
+  function renderAdminDashboard() {
+    const lecturersCount = state.profiles.filter((p) => p.role === 'lecturer').length;
+    const todaySessionsCount = state.sessions.filter((s) => isSameLocalDay(s.created_at)).length;
+
+    $('kpi-students').textContent = state.students.length;
+    $('kpi-lecturers').textContent = lecturersCount;
+    $('kpi-departments').textContent = state.departments.length;
+    $('kpi-today-sessions').textContent = todaySessionsCount;
+
+    // Son 5 Yoklama
+    const recentContainer = $('dashboard-recent-list');
+    const recent = state.sessions.slice(0, 6);
+    if (recent.length === 0) {
+      recentContainer.innerHTML = `
+        <div class="empty-state py-4">
+          <i class="bi bi-clipboard-x"></i>
+          <div class="small">${escapeHtml(t('dashboard_no_recent'))}</div>
+        </div>
+      `;
+    } else {
+      recentContainer.innerHTML = recent
+        .map((s) => {
+          const total = (s.present_count || 0) + (s.absent_count || 0) + (s.excused_count || 0);
+          const rate = total > 0 ? Math.round(((s.present_count || 0) / total) * 100) : 0;
+          return `
+            <button type="button" class="list-group-item list-group-item-action py-3 px-3 border-0 border-bottom text-start" data-open-session="${s.id}">
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <div class="min-w-0">
+                  <div class="fw-bold text-dark text-truncate">${escapeHtml(s.course_name)}</div>
+                  <div class="small text-secondary text-truncate">
+                    ${escapeHtml(getDepartmentName(s.department_id))} • ${escapeHtml(window.I18N.formatGrade(s.grade))} - ${escapeHtml(s.section)} • ${escapeHtml(getProfileName(s.lecturer_id))}
+                  </div>
+                  <div class="small text-muted mt-1"><i class="bi bi-clock me-1"></i>${escapeHtml(window.I18N.formatDateTime(s.created_at))}</div>
+                </div>
+                <div class="text-end flex-shrink-0">
+                  <span class="badge bg-primary-subtle text-primary rounded-pill mb-1">%${rate}</span>
+                  <div class="d-flex gap-1 justify-content-end small">
+                    <span class="badge bg-success-subtle text-success">${s.present_count || 0}</span>
+                    <span class="badge bg-danger-subtle text-danger">${s.absent_count || 0}</span>
+                    ${s.excused_count ? `<span class="badge bg-warning-subtle text-warning-emphasis">${s.excused_count}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    // Bölümlere Göre Öğrenci Dağılımı
+    const distContainer = $('dashboard-dept-dist');
+    if (state.departments.length === 0) {
+      distContainer.innerHTML = `
+        <div class="empty-state py-4">
+          <i class="bi bi-building"></i>
+          <div class="small">${escapeHtml(t('dashboard_no_depts'))}</div>
+        </div>
+      `;
+    } else {
+      const countsByDept = new Map();
+      state.students.forEach((st) => {
+        countsByDept.set(st.department_id, (countsByDept.get(st.department_id) || 0) + 1);
+      });
+      const totalStudents = Math.max(state.students.length, 1);
+
+      distContainer.innerHTML = state.departments
+        .map((dept) => {
+          const count = countsByDept.get(dept.id) || 0;
+          const pct = Math.round((count / totalStudents) * 100);
+          return `
+            <div class="mb-3">
+              <div class="d-flex justify-content-between align-items-center small mb-1">
+                <span class="fw-semibold text-dark">${escapeHtml(dept.name)}</span>
+                <span class="text-secondary fw-semibold">${count} <span class="text-muted">(${pct}%)</span></span>
+              </div>
+              <div class="dept-progress">
+                <div class="dept-progress-bar" style="width: ${pct}%;"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMİN TAB 2: ÖĞRENCİ YÖNETİMİ & EXCEL IMPORT / EXPORT
+  // --------------------------------------------------------------------------
+  function getFilteredStudents() {
+    const query = ($('filter-student-search')?.value || '').trim().toLocaleLowerCase(window.I18N.getLocale());
+    const deptId = $('filter-student-dept')?.value || '';
+    const grade = $('filter-student-grade')?.value || '';
+    const section = $('filter-student-section')?.value || '';
+
+    return state.students.filter((st) => {
+      if (deptId && st.department_id !== deptId) return false;
+      if (grade && String(st.grade) !== String(grade)) return false;
+      if (section && st.section !== section) return false;
+      if (query) {
+        const hay = `${st.student_no} ${st.full_name}`.toLocaleLowerCase(window.I18N.getLocale());
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderStudentsTable() {
+    const filtered = getFilteredStudents();
+    const total = filtered.length;
+    $('students-count-badge').textContent = t('students_count_badge', { count: total });
+
+    const totalPages = Math.max(1, Math.ceil(total / STUDENTS_PAGE_SIZE));
+    if (state.studentsPage > totalPages) state.studentsPage = totalPages;
+
+    const startIdx = (state.studentsPage - 1) * STUDENTS_PAGE_SIZE;
+    const endIdx = Math.min(startIdx + STUDENTS_PAGE_SIZE, total);
+    const pageRows = filtered.slice(startIdx, endIdx);
+
+    const tbody = $('students-table-body');
+    if (pageRows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="text-center text-secondary py-5">
+            <i class="bi bi-people fs-3 d-block opacity-50 mb-2"></i>
+            ${escapeHtml(t('no_data'))}
+          </td>
+        </tr>
+      `;
+    } else {
+      tbody.innerHTML = pageRows
+        .map(
+          (st) => `
+          <tr>
+            <td class="font-mono fw-semibold text-primary">${escapeHtml(st.student_no)}</td>
+            <td class="fw-semibold text-dark">${escapeHtml(st.full_name)}</td>
+            <td><span class="badge bg-light text-dark border">${escapeHtml(getDepartmentName(st.department_id))}</span></td>
+            <td>${escapeHtml(window.I18N.formatGrade(st.grade))}</td>
+            <td><span class="badge bg-primary-subtle text-primary">${escapeHtml(st.section)}</span></td>
+            <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-sm btn-outline-primary me-1" data-edit-student="${st.id}" title="${escapeHtml(t('edit'))}">
+                <i class="bi bi-pencil"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-delete-student="${st.id}" title="${escapeHtml(t('delete'))}">
+                <i class="bi bi-trash"></i>
+              </button>
+            </td>
+          </tr>
+        `
+        )
+        .join('');
+    }
+
+    const paginationBar = $('students-pagination');
+    if (total === 0) {
+      paginationBar.classList.add('d-none');
+    } else {
+      paginationBar.classList.remove('d-none');
+      $('students-page-info').textContent = t('pagination_info', {
+        start: startIdx + 1,
+        end: endIdx,
+        total
+      });
+      $('students-prev-btn').disabled = state.studentsPage <= 1;
+      $('students-next-btn').disabled = state.studentsPage >= totalPages;
+    }
+  }
+
+  function openStudentModal(student = null) {
+    $('student-form').reset();
+    if (student) {
+      $('student-modal-title').textContent = t('student_modal_edit');
+      $('student-id').value = student.id;
+      $('student-no').value = student.student_no;
+      $('student-fullname').value = student.full_name;
+      $('student-dept').value = student.department_id;
+      $('student-grade').value = String(student.grade);
+      $('student-section').value = student.section;
+    } else {
+      $('student-modal-title').textContent = t('student_modal_add');
+      $('student-id').value = '';
+    }
+    modals.student.show();
+  }
+
+  async function handleSaveStudent(e) {
+    e.preventDefault();
+    const id = $('student-id').value;
+    const payload = {
+      student_no: $('student-no').value.trim(),
+      full_name: $('student-fullname').value.trim(),
+      department_id: $('student-dept').value,
+      grade: parseInt($('student-grade').value, 10),
+      section: $('student-section').value
+    };
+
+    if (!payload.student_no || !payload.full_name || !payload.department_id || !payload.grade || !payload.section) {
+      showToast(t('err_required'), 'warning');
+      return;
+    }
+
+    const btn = $('student-save-btn');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      let res;
+      if (id) {
+        res = await state.sb.from('students').update(payload).eq('id', id);
+      } else {
+        res = await state.sb.from('students').insert(payload);
+      }
+
+      if (res.error) {
+        if (res.error.code === '23505') {
+          showToast(t('student_err_duplicate'), 'danger');
+        } else {
+          showToast(formatSupabaseError(res.error), 'danger');
+        }
+        return;
+      }
+
+      modals.student.hide();
+      showToast(t('student_saved'), 'success');
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  function requestDeleteStudent(studentId) {
+    const st = state.students.find((s) => s.id === studentId);
+    if (!st) return;
+    openConfirmModal(t('student_delete_confirm', { name: st.full_name, no: st.student_no }), async () => {
+      const { error } = await state.sb.from('students').delete().eq('id', st.id);
+      if (error) {
+        showToast(formatSupabaseError(error), 'danger');
+        return;
+      }
+      showToast(t('student_deleted'), 'success');
+      await loadAdminData();
+    });
+  }
+
+  // Excel Şablonu İndirme
+  function downloadStudentTemplate() {
+    if (typeof XLSX === 'undefined') {
+      showToast(t('err_network'), 'danger');
+      return;
+    }
+    const d1 = state.departments[0]?.name || 'Kimya';
+    const d2 = state.departments[1]?.name || 'Biyoloji';
+
+    const sampleRows = [
+      { StudentNo: '20240001', FullName: 'Ahmet Yılmaz', Department: d1, Grade: 1, Section: 'A' },
+      { StudentNo: '20240002', FullName: 'Zeynep Kaya', Department: d1, Grade: 1, Section: 'A' },
+      { StudentNo: '20240003', FullName: 'Mehmet Demir', Department: d2, Grade: 2, Section: 'B' }
+    ];
+
+    const ws = XLSX.utils.json_to_sheet(sampleRows, {
+      header: ['StudentNo', 'FullName', 'Department', 'Grade', 'Section']
+    });
+    ws['!cols'] = [{ wch: 15 }, { wch: 26 }, { wch: 22 }, { wch: 10 }, { wch: 10 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    XLSX.writeFile(wb, 'ogrenci_yukleme_sablonu.xlsx');
+    showToast(t('template_downloaded'), 'info');
+  }
+
+  // Filtrelenmiş Öğrenci Listesini Excel'e Aktarma
+  function exportStudentsToExcel() {
+    if (typeof XLSX === 'undefined') return;
+    const filtered = getFilteredStudents();
+    if (filtered.length === 0) {
+      showToast(t('no_data'), 'warning');
+      return;
+    }
+    const rows = filtered.map((st) => ({
+      StudentNo: st.student_no,
+      FullName: st.full_name,
+      Department: getDepartmentName(st.department_id),
+      Grade: st.grade,
+      Section: st.section
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 22 }, { wch: 10 }, { wch: 10 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    XLSX.writeFile(wb, `ogrenciler_${toLocalYmd(new Date())}.xlsx`);
+    showToast(t('excel_exported'), 'success');
+  }
+
+  // Excel Dosyasını Oku ve Doğrula
+  function resetImportModal() {
+    $('excel-file-input').value = '';
+    $('import-preview-area').classList.add('d-none');
+    $('import-errors-box').classList.add('d-none');
+    $('import-preview-tbody').innerHTML = '';
+    $('confirm-import-btn').disabled = true;
+    $('confirm-import-label').textContent = t('students_import_btn');
+    state.importParsedRows = [];
+    state.importInvalidErrors = [];
+    state.importMissingDepts = [];
+  }
+
+  function normalizeRowKeys(rawRow) {
+    const mapped = {};
+    Object.keys(rawRow).forEach((k) => {
+      const norm = k.toString().trim().toLowerCase().replace(/[\s_-]+/g, '');
+      mapped[norm] = rawRow[k];
+    });
+    return {
+      studentNo: mapped.studentno ?? mapped.ogrencino ?? mapped.no ?? mapped.id ?? '',
+      fullName: mapped.fullname ?? mapped.adsoyad ?? mapped.name ?? mapped.isim ?? '',
+      department: mapped.department ?? mapped.bolum ?? mapped.dept ?? '',
+      grade: mapped.grade ?? mapped.sinif ?? mapped.class ?? mapped.year ?? '',
+      section: mapped.section ?? mapped.sube ?? mapped.group ?? ''
+    };
+  }
+
+  async function parseExcelImportFile() {
+    const fileInput = $('excel-file-input');
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+
+    if (typeof XLSX === 'undefined') {
+      showToast(t('err_network'), 'danger');
+      return;
+    }
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+      const autoCreateDept = $('import-auto-create-dept').checked;
+      const existingDeptMap = new Map();
+      state.departments.forEach((d) => {
+        existingDeptMap.set(d.name.trim().toLocaleLowerCase('tr-TR'), d);
+      });
+
+      const validByStudentNo = new Map();
+      const errors = [];
+      const missingDeptSet = new Map(); // lower -> original casing
+
+      rawRows.forEach((raw, idx) => {
+        const rowNum = idx + 2; // 1 = header
+        const n = normalizeRowKeys(raw);
+        const studentNo = String(n.studentNo).trim();
+        const fullName = String(n.fullName).trim();
+        const deptName = String(n.department).trim();
+        const gradeVal = parseInt(String(n.grade).trim(), 10);
+        const sectionVal = String(n.section).trim().toUpperCase();
+
+        // Tamamen boş satırı atla
+        if (!studentNo && !fullName && !deptName) return;
+
+        if (!studentNo || !fullName || !deptName) {
+          errors.push(t('import_err_row_missing', { row: rowNum }));
+          return;
+        }
+        if (Number.isNaN(gradeVal) || gradeVal < 1 || gradeVal > 4) {
+          errors.push(t('import_err_grade', { row: rowNum, val: n.grade }));
+          return;
+        }
+        if (!SECTIONS.includes(sectionVal)) {
+          errors.push(t('import_err_section', { row: rowNum, val: n.section }));
+          return;
+        }
+
+        const deptKey = deptName.toLocaleLowerCase('tr-TR');
+        const matchedDept = existingDeptMap.get(deptKey);
+        if (!matchedDept && !autoCreateDept) {
+          errors.push(t('import_err_dept_unknown', { row: rowNum, val: deptName }));
+          return;
+        }
+        if (!matchedDept && autoCreateDept && !missingDeptSet.has(deptKey)) {
+          missingDeptSet.set(deptKey, deptName);
+        }
+
+        validByStudentNo.set(studentNo, {
+          student_no: studentNo,
+          full_name: fullName,
+          department_name: matchedDept ? matchedDept.name : missingDeptSet.get(deptKey),
+          department_id: matchedDept ? matchedDept.id : null,
+          grade: gradeVal,
+          section: sectionVal
+        });
+      });
+
+      state.importParsedRows = Array.from(validByStudentNo.values());
+      state.importInvalidErrors = errors;
+      state.importMissingDepts = Array.from(missingDeptSet.values());
+
+      renderImportPreview();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    }
+  }
+
+  function renderImportPreview() {
+    $('import-preview-area').classList.remove('d-none');
+    $('import-valid-badge').textContent = t('import_preview_valid', { count: state.importParsedRows.length });
+    $('import-invalid-badge').textContent = t('import_preview_invalid', { count: state.importInvalidErrors.length });
+    $('import-invalid-badge').classList.toggle('d-none', state.importInvalidErrors.length === 0);
+
+    const errBox = $('import-errors-box');
+    if (state.importInvalidErrors.length > 0) {
+      errBox.classList.remove('d-none');
+      errBox.innerHTML = state.importInvalidErrors
+        .slice(0, 30)
+        .map((e) => `<div>• ${escapeHtml(e)}</div>`)
+        .join('');
+    } else {
+      errBox.classList.add('d-none');
+      errBox.innerHTML = '';
+    }
+
+    const tbody = $('import-preview-tbody');
+    tbody.innerHTML = state.importParsedRows
+      .slice(0, 50)
+      .map(
+        (r) => `
+        <tr>
+          <td class="font-mono">${escapeHtml(r.student_no)}</td>
+          <td>${escapeHtml(r.full_name)}</td>
+          <td>${escapeHtml(r.department_name)}</td>
+          <td>${r.grade}</td>
+          <td>${escapeHtml(r.section)}</td>
+        </tr>
+      `
+      )
+      .join('');
+
+    const confirmBtn = $('confirm-import-btn');
+    if (state.importParsedRows.length > 0) {
+      confirmBtn.disabled = false;
+      $('confirm-import-label').textContent = t('import_confirm_btn', { count: state.importParsedRows.length });
+    } else {
+      confirmBtn.disabled = true;
+      $('confirm-import-label').textContent = t('import_no_rows');
+    }
+  }
+
+  async function handleConfirmBulkImport() {
+    if (state.importParsedRows.length === 0) return;
+
+    const btn = $('confirm-import-btn');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      // 1. Gerekirse eksik bölümleri otomatik oluştur
+      if (state.importMissingDepts.length > 0) {
+        const toInsert = state.importMissingDepts.map((name) => ({ name }));
+        const { error: deptErr } = await state.sb
+          .from('departments')
+          .upsert(toInsert, { onConflict: 'name', ignoreDuplicates: true });
+        if (deptErr) throw deptErr;
+
+        const { data: refreshedDepts, error: fetchDeptErr } = await state.sb
+          .from('departments')
+          .select('id, name, created_at');
+        if (fetchDeptErr) throw fetchDeptErr;
+        state.departments = refreshedDepts || [];
+      }
+
+      const deptMap = new Map();
+      state.departments.forEach((d) => deptMap.set(d.name.trim().toLocaleLowerCase('tr-TR'), d.id));
+
+      const upsertPayload = state.importParsedRows.map((row) => ({
+        student_no: row.student_no,
+        full_name: row.full_name,
+        department_id: row.department_id || deptMap.get(row.department_name.trim().toLocaleLowerCase('tr-TR')),
+        grade: row.grade,
+        section: row.section
+      }));
+
+      // 2. 200'lük paketler halinde upsert
+      const BATCH = 200;
+      for (let i = 0; i < upsertPayload.length; i += BATCH) {
+        const chunk = upsertPayload.slice(i, i + BATCH);
+        const { error } = await state.sb
+          .from('students')
+          .upsert(chunk, { onConflict: 'student_no' });
+        if (error) throw error;
+      }
+
+      modals.import.hide();
+      showToast(t('import_success', { count: upsertPayload.length }), 'success');
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMİN TAB 3: BÖLÜM, ÖĞRETİM GÖREVLİSİ ATAMA VE KULLANICILAR
+  // --------------------------------------------------------------------------
+  function renderDepartmentsList() {
+    const list = $('departments-list');
+    if (state.departments.length === 0) {
+      list.innerHTML = `<div class="text-secondary small text-center py-3">${escapeHtml(t('dashboard_no_depts'))}</div>`;
+      return;
+    }
+
+    const stuCounts = new Map();
+    state.students.forEach((s) => stuCounts.set(s.department_id, (stuCounts.get(s.department_id) || 0) + 1));
+
+    list.innerHTML = state.departments
+      .map(
+        (dept) => `
+        <div class="list-group-item px-0 py-2.5 d-flex justify-content-between align-items-center gap-2">
+          <div>
+            <div class="fw-semibold text-dark">${escapeHtml(dept.name)}</div>
+            <small class="text-secondary">${escapeHtml(t('students_count_badge', { count: stuCounts.get(dept.id) || 0 }))}</small>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-delete-dept="${dept.id}" title="${escapeHtml(t('delete'))}">
+            <i class="bi bi-trash"></i>
+          </button>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  async function handleAddDepartment(e) {
+    e.preventDefault();
+    const input = $('new-department-name');
+    const name = input.value.trim();
+    if (!name) return;
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      const { error } = await state.sb.from('departments').insert({ name });
+      if (error) {
+        if (error.code === '23505') {
+          showToast(t('dept_err_duplicate'), 'warning');
+        } else {
+          showToast(formatSupabaseError(error), 'danger');
+        }
+        return;
+      }
+
+      input.value = '';
+      showToast(t('dept_added'), 'success');
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  function requestDeleteDepartment(deptId) {
+    const dept = state.departments.find((d) => d.id === deptId);
+    if (!dept) return;
+    openConfirmModal(t('dept_delete_confirm', { name: dept.name }), async () => {
+      const { error } = await state.sb.from('departments').delete().eq('id', dept.id);
+      if (error) {
+        if (error.code === '23503') {
+          showToast(t('dept_err_in_use'), 'warning');
+        } else {
+          showToast(formatSupabaseError(error), 'danger');
+        }
+        return;
+      }
+      showToast(t('dept_deleted'), 'success');
+      await loadAdminData();
+    });
+  }
+
+  function renderAssignmentsTable() {
+    const filterLecturerId = $('filter-assignments-lecturer')?.value || '';
+    const list = filterLecturerId
+      ? state.assignments.filter((a) => a.lecturer_id === filterLecturerId)
+      : state.assignments;
+
+    const tbody = $('assignments-table-body');
+    if (list.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="text-center text-secondary py-4 small">${escapeHtml(t('assign_empty'))}</td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = list
+      .map(
+        (a) => `
+        <tr>
+          <td class="fw-semibold text-dark">${escapeHtml(getProfileName(a.lecturer_id))}</td>
+          <td>${escapeHtml(a.course_name)}</td>
+          <td><span class="badge bg-light text-dark border">${escapeHtml(getDepartmentName(a.department_id))}</span></td>
+          <td class="text-nowrap">${escapeHtml(window.I18N.formatGrade(a.grade))} - <span class="fw-bold text-primary">${escapeHtml(a.section)}</span></td>
+          <td class="text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger" data-delete-assign="${a.id}" title="${escapeHtml(t('delete'))}">
+              <i class="bi bi-trash"></i>
+            </button>
+          </td>
+        </tr>
+      `
+      )
+      .join('');
+  }
+
+  async function handleAddAssignment(e) {
+    e.preventDefault();
+    const payload = {
+      lecturer_id: $('assign-lecturer').value,
+      department_id: $('assign-department').value,
+      grade: parseInt($('assign-grade').value, 10),
+      section: $('assign-section').value,
+      course_name: $('assign-course').value.trim()
+    };
+
+    if (!payload.lecturer_id || !payload.department_id || !payload.grade || !payload.section || !payload.course_name) {
+      showToast(t('err_required'), 'warning');
+      return;
+    }
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      const { error } = await state.sb.from('lecturer_assignments').insert(payload);
+      if (error) {
+        if (error.code === '23505') {
+          showToast(t('assign_err_duplicate'), 'warning');
+        } else {
+          showToast(formatSupabaseError(error), 'danger');
+        }
+        return;
+      }
+
+      $('assign-course').value = '';
+      showToast(t('assign_added'), 'success');
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  function requestDeleteAssignment(assignId) {
+    const a = state.assignments.find((x) => x.id === assignId);
+    if (!a) return;
+    const msg = t('assign_delete_confirm', {
+      lecturer: getProfileName(a.lecturer_id),
+      course: a.course_name,
+      dept: getDepartmentName(a.department_id),
+      grade: a.grade,
+      section: a.section
+    });
+    openConfirmModal(msg, async () => {
+      const { error } = await state.sb.from('lecturer_assignments').delete().eq('id', a.id);
+      if (error) {
+        showToast(formatSupabaseError(error), 'danger');
+        return;
+      }
+      showToast(t('assign_deleted'), 'success');
+      await loadAdminData();
+    });
+  }
+
+  function renderUsersTable() {
+    const tbody = $('users-table-body');
+    if (state.profiles.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="text-center text-secondary py-4">${escapeHtml(t('no_data'))}</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = state.profiles
+      .map((u) => {
+        const isAdmin = u.role === 'admin';
+        return `
+          <tr>
+            <td class="fw-semibold text-dark">${escapeHtml(u.full_name)}</td>
+            <td class="text-secondary small">${escapeHtml(u.email || '-')}</td>
+            <td>${u.department_id ? escapeHtml(getDepartmentName(u.department_id)) : '<span class="text-muted">-</span>'}</td>
+            <td>
+              <span class="badge rounded-pill ${isAdmin ? 'bg-primary-subtle text-primary' : 'bg-success-subtle text-success'}">
+                ${escapeHtml(isAdmin ? t('role_admin') : t('role_lecturer'))}
+              </span>
+            </td>
+            <td class="text-end">
+              <button type="button" class="btn btn-sm btn-outline-primary" data-edit-user="${u.id}" title="${escapeHtml(t('edit'))}">
+                <i class="bi bi-pencil"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  function openUserEditModal(userId) {
+    const u = state.profiles.find((p) => p.id === userId);
+    if (!u) return;
+    $('edit-user-id').value = u.id;
+    $('edit-user-fullname').value = u.full_name || '';
+    $('edit-user-dept').value = u.department_id || '';
+    $('edit-user-role').value = u.role || 'lecturer';
+    modals.userEdit.show();
+  }
+
+  async function handleSaveUserEdit(e) {
+    e.preventDefault();
+    const id = $('edit-user-id').value;
+    const fullName = $('edit-user-fullname').value.trim();
+    const deptId = $('edit-user-dept').value || null;
+    const role = $('edit-user-role').value;
+
+    if (!fullName) {
+      showToast(t('err_required'), 'warning');
+      return;
+    }
+    if (id === state.user.id && role !== 'admin') {
+      showToast(t('user_self_demote_err'), 'warning');
+      return;
+    }
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      const { error } = await state.sb
+        .from('profiles')
+        .update({ full_name: fullName, department_id: deptId, role })
+        .eq('id', id);
+
+      if (error) {
+        showToast(formatSupabaseError(error), 'danger');
+        return;
+      }
+
+      modals.userEdit.hide();
+      showToast(t('user_updated'), 'success');
+      if (id === state.user.id) {
+        state.profile.full_name = fullName;
+        updateNavbarIdentity();
+      }
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMİN TAB 4: YOKLAMA RAPORLARI & EXCEL ÇIKTISI
+  // --------------------------------------------------------------------------
+  function getFilteredReports() {
+    const fromVal = $('report-date-from')?.value || '';
+    const toVal = $('report-date-to')?.value || '';
+    const deptId = $('report-dept')?.value || '';
+    const grade = $('report-grade')?.value || '';
+    const section = $('report-section')?.value || '';
+    const lecturerId = $('report-lecturer')?.value || '';
+
+    const fromDate = fromVal ? new Date(`${fromVal}T00:00:00`) : null;
+    const toDate = toVal ? new Date(`${toVal}T23:59:59.999`) : null;
+
+    return state.sessions.filter((s) => {
+      const created = new Date(s.created_at);
+      if (fromDate && created < fromDate) return false;
+      if (toDate && created > toDate) return false;
+      if (deptId && s.department_id !== deptId) return false;
+      if (grade && String(s.grade) !== String(grade)) return false;
+      if (section && s.section !== section) return false;
+      if (lecturerId && s.lecturer_id !== lecturerId) return false;
+      return true;
+    });
+  }
+
+  function applyQuickDateRange(range) {
+    const now = new Date();
+    const todayStr = toLocalYmd(now);
+
+    document.querySelectorAll('.quick-date-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-range') === range);
+    });
+
+    if (range === 'today') {
+      $('report-date-from').value = todayStr;
+      $('report-date-to').value = todayStr;
+    } else if (range === 'week') {
+      const weekAgo = new Date(now);
+      weekAgo.setDate(now.getDate() - 6);
+      $('report-date-from').value = toLocalYmd(weekAgo);
+      $('report-date-to').value = todayStr;
+    } else if (range === 'month') {
+      const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      $('report-date-from').value = toLocalYmd(firstOfMonth);
+      $('report-date-to').value = todayStr;
+    } else {
+      $('report-date-from').value = '';
+      $('report-date-to').value = '';
+    }
+    renderReportsTable();
+  }
+
+  function renderReportsTable() {
+    const filtered = getFilteredReports();
+
+    let totalPresent = 0;
+    let totalAll = 0;
+    filtered.forEach((s) => {
+      totalPresent += s.present_count || 0;
+      totalAll += (s.present_count || 0) + (s.absent_count || 0) + (s.excused_count || 0);
+    });
+    const avgRate = totalAll > 0 ? Math.round((totalPresent / totalAll) * 100) : 0;
+    $('reports-summary-badge').textContent = t('reports_summary_badge', {
+      count: filtered.length,
+      rate: avgRate
+    });
+
+    const tbody = $('reports-table-body');
+    if (filtered.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="text-center text-secondary py-5">
+            <i class="bi bi-clipboard2-x fs-3 d-block opacity-50 mb-2"></i>
+            ${escapeHtml(t('reports_empty'))}
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = filtered
+      .map((s) => {
+        const present = s.present_count || 0;
+        const absent = s.absent_count || 0;
+        const excused = s.excused_count || 0;
+        const total = present + absent + excused;
+        const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+        return `
+          <tr>
+            <td class="text-nowrap small">${escapeHtml(window.I18N.formatDateTime(s.created_at))}</td>
+            <td class="fw-bold text-dark">${escapeHtml(s.course_name)}</td>
+            <td>
+              <div class="small fw-semibold">${escapeHtml(getDepartmentName(s.department_id))}</div>
+              <small class="text-secondary">${escapeHtml(window.I18N.formatGrade(s.grade))} - ${escapeHtml(s.section)}</small>
+            </td>
+            <td class="small">${escapeHtml(getProfileName(s.lecturer_id))}</td>
+            <td>
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                <span class="badge bg-success-subtle text-success" title="${escapeHtml(t('status_present'))}">✓ ${present}</span>
+                <span class="badge bg-danger-subtle text-danger" title="${escapeHtml(t('status_absent'))}">✕ ${absent}</span>
+                ${excused > 0 ? `<span class="badge bg-warning-subtle text-warning-emphasis" title="${escapeHtml(t('status_excused'))}">◷ ${excused}</span>` : ''}
+                <span class="small fw-bold text-secondary ms-1">%${rate}</span>
+              </div>
+            </td>
+            <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-sm btn-outline-primary me-1" data-open-session="${s.id}" title="${escapeHtml(t('details'))}">
+                <i class="bi bi-eye"></i>
+                <span class="d-none d-xl-inline ms-1">${escapeHtml(t('details'))}</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-success me-1" data-export-session="${s.id}" title="${escapeHtml(t('download_excel'))}">
+                <i class="bi bi-file-earmark-excel"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-delete-session="${s.id}" title="${escapeHtml(t('delete'))}">
+                <i class="bi bi-trash"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  function requestDeleteSession(sessionId) {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    openConfirmModal(t('report_delete_confirm', { course: s.course_name }), async () => {
+      const { error } = await state.sb.from('attendance_sessions').delete().eq('id', s.id);
+      if (error) {
+        showToast(formatSupabaseError(error), 'danger');
+        return;
+      }
+      showToast(t('report_deleted'), 'success');
+      await loadAdminData();
+    });
+  }
+
+  function exportFilteredReportsToExcel() {
+    if (typeof XLSX === 'undefined') return;
+    const filtered = getFilteredReports();
+    if (filtered.length === 0) {
+      showToast(t('reports_empty'), 'warning');
+      return;
+    }
+
+    const summaryRows = filtered.map((s) => {
+      const present = s.present_count || 0;
+      const absent = s.absent_count || 0;
+      const excused = s.excused_count || 0;
+      const total = present + absent + excused;
+      const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+      return {
+        [t('date_time')]: window.I18N.formatDateTime(s.created_at),
+        [t('course_name')]: s.course_name,
+        [t('department')]: getDepartmentName(s.department_id),
+        [t('grade')]: s.grade,
+        [t('section')]: s.section,
+        [t('lecturer')]: getProfileName(s.lecturer_id),
+        [t('status_present')]: present,
+        [t('status_absent')]: absent,
+        [t('status_excused')]: excused,
+        [t('total_students_count')]: total,
+        [t('attendance_rate')]: `${rate}%`
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(summaryRows);
+    ws['!cols'] = [
+      { wch: 20 }, { wch: 26 }, { wch: 20 }, { wch: 8 }, { wch: 8 },
+      { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Attendance Summary');
+    XLSX.writeFile(wb, `yoklama_raporu_${toLocalYmd(new Date())}.xlsx`);
+    showToast(t('excel_exported'), 'success');
+  }
+
+  function exportSingleSessionToExcel(session) {
+    if (!session || typeof XLSX === 'undefined') return;
+    const details = Array.isArray(session.details) ? session.details : [];
+    const present = session.present_count || 0;
+    const absent = session.absent_count || 0;
+    const excused = session.excused_count || 0;
+    const total = present + absent + excused;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+    // Sayfa 1: Üst bilgi + Tüm öğrenciler
+    const headerRows = [
+      [t('course_name'), session.course_name],
+      [t('department'), getDepartmentName(session.department_id)],
+      [t('grade'), window.I18N.formatGrade(session.grade)],
+      [t('section'), window.I18N.formatSection(session.section)],
+      [t('lecturer'), getProfileName(session.lecturer_id)],
+      [t('date_time'), window.I18N.formatDateTime(session.created_at)],
+      [t('attendance_rate'), `${present} / ${total} (${rate}%) | ${t('status_absent')}: ${absent} | ${t('status_excused')}: ${excused}`],
+      [],
+      ['#', t('student_no'), t('full_name'), t('status')]
+    ];
+
+    const studentRows = details.map((d, i) => [
+      i + 1,
+      d.student_no || '',
+      d.full_name || '',
+      window.I18N.statusLabel(d.status)
+    ]);
+
+    const wsAll = XLSX.utils.aoa_to_sheet([...headerRows, ...studentRows]);
+    wsAll['!cols'] = [{ wch: 18 }, { wch: 22 }, { wch: 30 }, { wch: 16 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsAll, 'Roster');
+
+    // Sayfa 2: Sadece Devamsız & İzinliler
+    const nonPresent = details.filter((d) => d.status !== 'present');
+    const flaggedRows = [
+      ['#', t('student_no'), t('full_name'), t('status')],
+      ...nonPresent.map((d, i) => [i + 1, d.student_no || '', d.full_name || '', window.I18N.statusLabel(d.status)])
+    ];
+    const wsFlagged = XLSX.utils.aoa_to_sheet(flaggedRows);
+    wsFlagged['!cols'] = [{ wch: 8 }, { wch: 18 }, { wch: 30 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsFlagged, 'Absent_Excused');
+
+    const safeCourse = (session.course_name || 'yoklama')
+      .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+      .slice(0, 32);
+    const dateStr = toLocalYmd(new Date(session.created_at));
+    XLSX.writeFile(wb, `yoklama_${safeCourse}_${session.grade}${session.section}_${dateStr}.xlsx`);
+    showToast(t('excel_exported'), 'success');
+  }
+
+  // --------------------------------------------------------------------------
+  // YOKLAMA DETAY MODALI (ORTAK: ADMİN & ÖĞRETİM GÖREVLİSİ)
+  // --------------------------------------------------------------------------
+  function openSessionDetailModal(session) {
+    if (!session) return;
+    state.detailSession = session;
+    state.detailActiveTab = 'all';
+    renderSessionDetailModal();
+    modals.detail.show();
+  }
+
+  function renderSessionDetailModal() {
+    const s = state.detailSession;
+    if (!s) return;
+
+    const details = Array.isArray(s.details) ? s.details : [];
+    const presentList = details.filter((d) => d.status === 'present');
+    const absentList = details.filter((d) => d.status === 'absent');
+    const excusedList = details.filter((d) => d.status === 'excused');
+
+    $('detail-course-title').textContent = s.course_name;
+    $('detail-meta-subtitle').textContent = `${getDepartmentName(s.department_id)} • ${window.I18N.formatGrade(s.grade)} - ${s.section} • ${getProfileName(s.lecturer_id)} • ${window.I18N.formatDateTime(s.created_at)}`;
+
+    $('detail-present-count').textContent = s.present_count ?? presentList.length;
+    $('detail-absent-count').textContent = s.absent_count ?? absentList.length;
+    $('detail-excused-count').textContent = s.excused_count ?? excusedList.length;
+
+    $('detail-tab-btn-all').textContent = t('detail_tab_all', { count: details.length });
+    $('detail-tab-btn-present').textContent = t('detail_tab_present', { count: presentList.length });
+    $('detail-tab-btn-absent').textContent = t('detail_tab_absent', { count: absentList.length });
+    $('detail-tab-btn-excused').textContent = t('detail_tab_excused', { count: excusedList.length });
+
+    document.querySelectorAll('[data-detail-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-detail-tab') === state.detailActiveTab);
+    });
+
+    const visibleList =
+      state.detailActiveTab === 'present'
+        ? presentList
+        : state.detailActiveTab === 'absent'
+          ? absentList
+          : state.detailActiveTab === 'excused'
+            ? excusedList
+            : details;
+
+    const tbody = $('detail-students-tbody');
+    if (visibleList.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-secondary py-4 small">${escapeHtml(t('detail_empty_tab'))}</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = visibleList
+      .map((item, idx) => {
+        const badgeClass =
+          item.status === 'absent'
+            ? 'bg-danger text-white'
+            : item.status === 'excused'
+              ? 'bg-warning text-dark'
+              : 'bg-success-subtle text-success';
+        return `
+          <tr>
+            <td class="text-secondary small">${idx + 1}</td>
+            <td class="font-mono small">${escapeHtml(item.student_no)}</td>
+            <td class="fw-medium">${escapeHtml(item.full_name)}</td>
+            <td class="text-end"><span class="badge rounded-pill ${badgeClass}">${escapeHtml(window.I18N.statusLabel(item.status))}</span></td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  // --------------------------------------------------------------------------
+  // ÖĞRETİM GÖREVLİSİ PANELİ (MOBİL ÖNCELİKLİ)
+  // --------------------------------------------------------------------------
+  async function loadLecturerData() {
+    const [deptRes, assignRes, stuRes, sessRes] = await Promise.all([
+      state.sb.from('departments').select('id, name').order('name', { ascending: true }),
+      state.sb
+        .from('lecturer_assignments')
+        .select('id, lecturer_id, department_id, grade, section, course_name, created_at')
+        .eq('lecturer_id', state.user.id)
+        .order('course_name', { ascending: true }),
+      fetchAllRows(() =>
+        state.sb.from('students').select('id, department_id, grade, section')
+      ),
+      state.sb
+        .from('attendance_sessions')
+        .select('id, created_at, lecturer_id, department_id, grade, section, course_name, present_count, absent_count, excused_count, details')
+        .eq('lecturer_id', state.user.id)
+        .order('created_at', { ascending: false })
+        .limit(100)
+    ]);
+
+    if (deptRes.error) throw deptRes.error;
+    if (assignRes.error) throw assignRes.error;
+    if (sessRes.error) throw sessRes.error;
+
+    state.departments = deptRes.data || [];
+    state.lecturerAssignments = assignRes.data || [];
+    state.lecturerSessions = sessRes.data || [];
+
+    // Şube bazlı öğrenci sayılarını hesapla
+    state.lecturerClassCounts = new Map();
+    (stuRes || []).forEach((st) => {
+      const key = `${st.department_id}|${st.grade}|${st.section}`;
+      state.lecturerClassCounts.set(key, (state.lecturerClassCounts.get(key) || 0) + 1);
+    });
+
+    renderLecturerAssignments();
+    renderLecturerHistory();
+  }
+
+  function switchLecturerTab(tabName) {
+    state.activeLecturerTab = tabName;
+    document.querySelectorAll('[data-lecturer-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-lecturer-tab') === tabName);
+    });
+    document.querySelectorAll('.lecturer-tab-pane').forEach((pane) => {
+      pane.classList.toggle('d-none', pane.id !== `lecturer-tab-${tabName}`);
+    });
+
+    if (tabName === 'take') {
+      exitTakingMode();
+    }
+  }
+
+  function renderLecturerAssignments() {
+    const grid = $('lecturer-assignments-grid');
+    if (state.lecturerAssignments.length === 0) {
+      grid.innerHTML = `
+        <div class="col-12">
+          <div class="card surface-card border-0">
+            <div class="empty-state">
+              <i class="bi bi-journal-x"></i>
+              <h3 class="h6 fw-bold text-dark">${escapeHtml(t('lecturer_no_assignments_title'))}</h3>
+              <p class="small mb-0">${escapeHtml(t('lecturer_no_assignments_body'))}</p>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    grid.innerHTML = state.lecturerAssignments
+      .map((a) => {
+        const key = `${a.department_id}|${a.grade}|${a.section}`;
+        const studentCount = state.lecturerClassCounts.get(key) || 0;
+        return `
+          <div class="col-12 col-md-6">
+            <div class="course-card p-3 ps-4" role="button" tabindex="0" data-start-assignment="${a.id}">
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <div class="min-w-0">
+                  <div class="badge bg-primary-subtle text-primary rounded-pill mb-2">
+                    ${escapeHtml(getDepartmentName(a.department_id))}
+                  </div>
+                  <h3 class="h6 fw-bold text-dark mb-1">${escapeHtml(a.course_name)}</h3>
+                  <div class="small text-secondary d-flex flex-wrap align-items-center gap-2">
+                    <span><i class="bi bi-layers me-1"></i>${escapeHtml(window.I18N.formatGrade(a.grade))}</span>
+                    <span>•</span>
+                    <span><i class="bi bi-grid me-1"></i>${escapeHtml(window.I18N.formatSection(a.section))}</span>
+                    <span>•</span>
+                    <span><i class="bi bi-people me-1"></i>${escapeHtml(t('students_count_badge', { count: studentCount }))}</span>
+                  </div>
+                </div>
+                <div class="btn btn-sm btn-primary rounded-pill px-3 align-self-center flex-shrink-0">
+                  <span class="d-none d-sm-inline me-1">${escapeHtml(t('lecturer_start_btn'))}</span>
+                  <i class="bi bi-chevron-right rtl-flip"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  async function startAttendanceForAssignment(assignmentId) {
+    const assignment = state.lecturerAssignments.find((a) => a.id === assignmentId);
+    if (!assignment) return;
+
+    showLoader(true);
+    try {
+      const students = await fetchAllRows(() =>
+        state.sb
+          .from('students')
+          .select('id, student_no, full_name, department_id, grade, section')
+          .eq('department_id', assignment.department_id)
+          .eq('grade', assignment.grade)
+          .eq('section', assignment.section)
+      );
+
+      // Alfabetik sıralama (seçili dile duyarlı)
+      students.sort((a, b) => a.full_name.localeCompare(b.full_name, window.I18N.getLocale()));
+
+      state.activeAssignment = assignment;
+      state.takingStudents = students;
+      state.attendanceMap = new Map();
+      students.forEach((st) => state.attendanceMap.set(st.id, 'present'));
+
+      state.takingStatusFilter = null;
+      state.takingSearchQuery = '';
+      $('lecturer-student-search').value = '';
+      $('clear-lecturer-search-btn').classList.add('d-none');
+
+      // Görünümü yoklama moduna geçir
+      $('lecturer-top-tabs').classList.add('d-none');
+      $('lecturer-select-view').classList.add('d-none');
+      $('lecturer-taking-view').classList.remove('d-none');
+
+      renderTakingHeader();
+      updateTakingCounters();
+      renderTakingStudentsList();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      showLoader(false);
+    }
+  }
+
+  function exitTakingMode() {
+    state.activeAssignment = null;
+    state.takingStudents = [];
+    state.attendanceMap.clear();
+    state.takingStatusFilter = null;
+    state.takingSearchQuery = '';
+    $('lecturer-taking-view').classList.add('d-none');
+    $('lecturer-top-tabs').classList.remove('d-none');
+    $('lecturer-select-view').classList.remove('d-none');
+  }
+
+  function renderTakingHeader() {
+    if (!state.activeAssignment) return;
+    const a = state.activeAssignment;
+    $('taking-course-name').textContent = a.course_name;
+    $('taking-class-meta').textContent = `${getDepartmentName(a.department_id)} • ${window.I18N.formatGrade(a.grade)} - ${window.I18N.formatSection(a.section)}`;
+  }
+
+  function computeTakingCounts() {
+    let present = 0;
+    let absent = 0;
+    let excused = 0;
+    state.takingStudents.forEach((st) => {
+      const status = state.attendanceMap.get(st.id) || 'present';
+      if (status === 'absent') absent++;
+      else if (status === 'excused') excused++;
+      else present++;
+    });
+    return { present, absent, excused };
+  }
+
+  function updateTakingCounters() {
+    const { present, absent, excused } = computeTakingCounts();
+    $('live-count-present').textContent = present;
+    $('live-count-absent').textContent = absent;
+    $('live-count-excused').textContent = excused;
+    $('bar-count-present').textContent = present;
+    $('bar-count-absent').textContent = absent;
+    $('bar-count-excused').textContent = excused;
+
+    document.querySelectorAll('[data-status-filter]').forEach((btn) => {
+      btn.classList.toggle('filter-active', btn.getAttribute('data-status-filter') === state.takingStatusFilter);
+    });
+
+    $('open-submit-confirm-btn').disabled = state.takingStudents.length === 0;
+  }
+
+  function getStatusChipMarkup(status) {
+    if (status === 'absent') {
+      return `<span class="attendance-status-chip chip-absent"><i class="bi bi-x-circle-fill"></i><span>${escapeHtml(t('status_absent'))}</span></span>`;
+    }
+    if (status === 'excused') {
+      return `<span class="attendance-status-chip chip-excused"><i class="bi bi-clock-fill"></i><span>${escapeHtml(t('status_excused'))}</span></span>`;
+    }
+    return `<span class="attendance-status-chip chip-present"><i class="bi bi-check-circle-fill"></i><span>${escapeHtml(t('status_present'))}</span></span>`;
+  }
+
+  function renderTakingStudentsList() {
+    const listEl = $('lecturer-students-list');
+    if (state.takingStudents.length === 0) {
+      listEl.innerHTML = `
+        <div class="card surface-card border-0">
+          <div class="empty-state">
+            <i class="bi bi-person-x"></i>
+            <div class="small">${escapeHtml(t('lecturer_no_students'))}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const q = state.takingSearchQuery.trim().toLocaleLowerCase(window.I18N.getLocale());
+    const visible = state.takingStudents.filter((st) => {
+      const status = state.attendanceMap.get(st.id) || 'present';
+      if (state.takingStatusFilter && status !== state.takingStatusFilter) return false;
+      if (q) {
+        const hay = `${st.full_name} ${st.student_no}`.toLocaleLowerCase(window.I18N.getLocale());
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (visible.length === 0) {
+      listEl.innerHTML = `
+        <div class="text-center text-secondary py-4 small">${escapeHtml(t('no_data'))}</div>
+      `;
+      return;
+    }
+
+    // Orijinal alfabetik sıra numarasını koru
+    const indexById = new Map();
+    state.takingStudents.forEach((st, idx) => indexById.set(st.id, idx + 1));
+
+    listEl.innerHTML = visible
+      .map((st) => {
+        const status = state.attendanceMap.get(st.id) || 'present';
+        return `
+          <div class="attendance-row" role="button" tabindex="0" data-student-id="${st.id}" data-status="${status}">
+            <div class="d-flex align-items-center gap-2.5 min-w-0">
+              <span class="attendance-index me-1">${indexById.get(st.id)}</span>
+              <div class="min-w-0">
+                <div class="fw-bold text-dark text-truncate">${escapeHtml(st.full_name)}</div>
+                <div class="small text-secondary font-mono">${escapeHtml(st.student_no)}</div>
+              </div>
+            </div>
+            <div class="attendance-chip-slot">${getStatusChipMarkup(status)}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function cycleStudentStatus(studentId, rowEl) {
+    const current = state.attendanceMap.get(studentId) || 'present';
+    const next = current === 'present' ? 'absent' : current === 'absent' ? 'excused' : 'present';
+    state.attendanceMap.set(studentId, next);
+
+    updateTakingCounters();
+
+    if (state.takingStatusFilter) {
+      renderTakingStudentsList();
+    } else if (rowEl) {
+      rowEl.setAttribute('data-status', next);
+      const chipSlot = rowEl.querySelector('.attendance-chip-slot');
+      if (chipSlot) chipSlot.innerHTML = getStatusChipMarkup(next);
+    }
+  }
+
+  function openSubmitConfirmModal() {
+    if (!state.activeAssignment || state.takingStudents.length === 0) return;
+
+    const a = state.activeAssignment;
+    const { present, absent, excused } = computeTakingCounts();
+
+    $('confirm-course-title').textContent = a.course_name;
+    $('confirm-class-meta').textContent = `${getDepartmentName(a.department_id)} • ${window.I18N.formatGrade(a.grade)} - ${window.I18N.formatSection(a.section)}`;
+    $('confirm-present-count').textContent = present;
+    $('confirm-absent-count').textContent = absent;
+    $('confirm-excused-count').textContent = excused;
+
+    const flagged = state.takingStudents.filter((st) => (state.attendanceMap.get(st.id) || 'present') !== 'present');
+    const flaggedList = $('confirm-flagged-list');
+    if (flagged.length === 0) {
+      flaggedList.innerHTML = `
+        <div class="list-group-item text-success small py-2.5">
+          <i class="bi bi-check-circle-fill me-1"></i>
+          ${escapeHtml(t('lecturer_all_present_note'))}
+        </div>
+      `;
+    } else {
+      flaggedList.innerHTML = flagged
+        .map((st) => {
+          const status = state.attendanceMap.get(st.id);
+          const badge =
+            status === 'absent'
+              ? `<span class="badge bg-danger">${escapeHtml(t('status_absent'))}</span>`
+              : `<span class="badge bg-warning text-dark">${escapeHtml(t('status_excused'))}</span>`;
+          return `
+            <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 small">
+              <div>
+                <div class="fw-semibold text-dark">${escapeHtml(st.full_name)}</div>
+                <div class="text-secondary font-mono" style="font-size:0.75rem;">${escapeHtml(st.student_no)}</div>
+              </div>
+              ${badge}
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    modals.submitConfirm.show();
+  }
+
+  async function handleSubmitAttendance() {
+    if (!state.activeAssignment || state.takingStudents.length === 0) return;
+
+    const a = state.activeAssignment;
+    const { present, absent, excused } = computeTakingCounts();
+    const details = state.takingStudents.map((st) => ({
+      student_id: st.id,
+      student_no: st.student_no,
+      full_name: st.full_name,
+      status: state.attendanceMap.get(st.id) || 'present'
+    }));
+
+    const btn = $('confirm-submit-attendance-btn');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      const { error } = await state.sb.from('attendance_sessions').insert({
+        lecturer_id: state.user.id,
+        department_id: a.department_id,
+        grade: a.grade,
+        section: a.section,
+        course_name: a.course_name,
+        present_count: present,
+        absent_count: absent,
+        excused_count: excused,
+        details
+      });
+
+      if (error) throw error;
+
+      modals.submitConfirm.hide();
+      showToast(t('lecturer_submit_success'), 'success');
+      await loadLecturerData();
+      exitTakingMode();
+      switchLecturerTab('history');
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  function renderLecturerHistory() {
+    const container = $('lecturer-history-list');
+    if (state.lecturerSessions.length === 0) {
+      container.innerHTML = `
+        <div class="card surface-card border-0">
+          <div class="empty-state">
+            <i class="bi bi-clock-history"></i>
+            <div class="small">${escapeHtml(t('lecturer_history_empty'))}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = state.lecturerSessions
+      .map((s) => {
+        const present = s.present_count || 0;
+        const absent = s.absent_count || 0;
+        const excused = s.excused_count || 0;
+        const total = present + absent + excused;
+        const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+        return `
+          <div class="history-card" role="button" tabindex="0" data-open-lecturer-session="${s.id}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div class="min-w-0">
+                <div class="fw-bold text-dark text-truncate">${escapeHtml(s.course_name)}</div>
+                <div class="small text-secondary">
+                  ${escapeHtml(getDepartmentName(s.department_id))} • ${escapeHtml(window.I18N.formatGrade(s.grade))} - ${escapeHtml(s.section)}
+                </div>
+                <div class="small text-muted mt-1">
+                  <i class="bi bi-calendar3 me-1"></i>${escapeHtml(window.I18N.formatDateTime(s.created_at))}
+                </div>
+              </div>
+              <div class="text-end flex-shrink-0">
+                <span class="badge bg-primary-subtle text-primary rounded-pill mb-1">%${rate}</span>
+                <div class="d-flex gap-1 justify-content-end">
+                  <span class="badge bg-success-subtle text-success">✓ ${present}</span>
+                  <span class="badge bg-danger-subtle text-danger">✕ ${absent}</span>
+                  ${excused > 0 ? `<span class="badge bg-warning-subtle text-warning-emphasis">◷ ${excused}</span>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // --------------------------------------------------------------------------
+  // OLAY DİNLEYİCİLERİ (EVENT BINDINGS)
+  // --------------------------------------------------------------------------
+  function bindEvents() {
+    // Dil değiştirici butonları
+    document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.I18N.setLang(btn.getAttribute('data-lang-btn'));
+      });
+    });
+
+    // Dil değiştiğinde dinamik içerikleri anında yeniden çiz
+    window.addEventListener('app:languagechange', () => {
+      updateNavbarIdentity();
+      if (state.profile) {
+        if (state.profile.role === 'admin') {
+          populateAllAcademicDropdowns();
+          renderAdminAll();
+        } else {
+          renderLecturerAssignments();
+          renderLecturerHistory();
+          if (state.activeAssignment) {
+            state.takingStudents.sort((a, b) => a.full_name.localeCompare(b.full_name, window.I18N.getLocale()));
+            renderTakingHeader();
+            updateTakingCounters();
+            renderTakingStudentsList();
+          }
+        }
+      }
+      if (state.detailSession) {
+        renderSessionDetailModal();
+      }
+    });
+
+    // Şifre görünürlüğü toggle
+    document.querySelectorAll('.toggle-pwd-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = $(btn.getAttribute('data-target'));
+        if (!input) return;
+        const isPwd = input.type === 'password';
+        input.type = isPwd ? 'text' : 'password';
+        btn.innerHTML = `<i class="bi bi-eye${isPwd ? '-slash' : ''}"></i>`;
+      });
+    });
+
+    // Auth sekmeleri ve formlar
+    document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => switchAuthMode(btn.getAttribute('data-auth-mode')));
+    });
+    $('signin-form').addEventListener('submit', handleSignIn);
+    $('signup-form').addEventListener('submit', handleSignUp);
+    $('logout-btn').addEventListener('click', handleLogout);
+
+    // Onay Modalı (Silme işlemleri)
+    $('confirm-modal-ok-btn').addEventListener('click', async () => {
+      const cb = state.pendingConfirmCallback;
+      state.pendingConfirmCallback = null;
+      modals.confirm.hide();
+      if (typeof cb === 'function') {
+        await cb();
+      }
+    });
+
+    // Admin Sekmeleri
+    document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchAdminTab(btn.getAttribute('data-admin-tab')));
+    });
+    $('goto-reports-btn').addEventListener('click', () => switchAdminTab('reports'));
+    $('admin-refresh-btn').addEventListener('click', async () => {
+      const btn = $('admin-refresh-btn');
+      setButtonLoading(btn, true, t('loading'));
+      try {
+        await loadAdminData();
+      } catch (err) {
+        showToast(formatSupabaseError(err), 'danger');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+
+    // Admin Dashboard son yoklamalara tıklama
+    $('dashboard-recent-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-open-session]');
+      if (!btn) return;
+      const session = state.sessions.find((s) => s.id === btn.getAttribute('data-open-session'));
+      if (session) openSessionDetailModal(session);
+    });
+
+    // Admin Öğrenci Yönetimi
+    $('add-student-btn').addEventListener('click', () => openStudentModal(null));
+    $('student-form').addEventListener('submit', handleSaveStudent);
+    $('download-template-btn').addEventListener('click', downloadStudentTemplate);
+    $('export-students-btn').addEventListener('click', exportStudentsToExcel);
+    $('open-import-modal-btn').addEventListener('click', () => {
+      resetImportModal();
+      modals.import.show();
+    });
+    $('excel-file-input').addEventListener('change', parseExcelImportFile);
+    $('import-auto-create-dept').addEventListener('change', parseExcelImportFile);
+    $('confirm-import-btn').addEventListener('click', handleConfirmBulkImport);
+
+    ['filter-student-search', 'filter-student-dept', 'filter-student-grade', 'filter-student-section'].forEach((id) => {
+      const el = $(id);
+      const evt = el.tagName === 'INPUT' ? 'input' : 'change';
+      el.addEventListener(evt, () => {
+        state.studentsPage = 1;
+        renderStudentsTable();
+      });
+    });
+
+    $('reset-student-filters-btn').addEventListener('click', () => {
+      $('filter-student-search').value = '';
+      $('filter-student-dept').value = '';
+      $('filter-student-grade').value = '';
+      $('filter-student-section').value = '';
+      state.studentsPage = 1;
+      renderStudentsTable();
+    });
+
+    $('students-prev-btn').addEventListener('click', () => {
+      if (state.studentsPage > 1) {
+        state.studentsPage--;
+        renderStudentsTable();
+      }
+    });
+    $('students-next-btn').addEventListener('click', () => {
+      state.studentsPage++;
+      renderStudentsTable();
+    });
+
+    $('students-table-body').addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-edit-student]');
+      if (editBtn) {
+        const st = state.students.find((s) => s.id === editBtn.getAttribute('data-edit-student'));
+        if (st) openStudentModal(st);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-student]');
+      if (delBtn) {
+        requestDeleteStudent(delBtn.getAttribute('data-delete-student'));
+      }
+    });
+
+    // Admin Bölümler, Atamalar ve Kullanıcılar
+    $('add-department-form').addEventListener('submit', handleAddDepartment);
+    $('departments-list').addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-delete-dept]');
+      if (delBtn) requestDeleteDepartment(delBtn.getAttribute('data-delete-dept'));
+    });
+
+    $('add-assignment-form').addEventListener('submit', handleAddAssignment);
+    $('filter-assignments-lecturer').addEventListener('change', renderAssignmentsTable);
+    $('assignments-table-body').addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-delete-assign]');
+      if (delBtn) requestDeleteAssignment(delBtn.getAttribute('data-delete-assign'));
+    });
+
+    $('users-table-body').addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-edit-user]');
+      if (editBtn) openUserEditModal(editBtn.getAttribute('data-edit-user'));
+    });
+    $('user-edit-form').addEventListener('submit', handleSaveUserEdit);
+
+    // Admin Raporlar
+    document.querySelectorAll('.quick-date-btn').forEach((btn) => {
+      btn.addEventListener('click', () => applyQuickDateRange(btn.getAttribute('data-range')));
+    });
+
+    ['report-date-from', 'report-date-to', 'report-dept', 'report-grade', 'report-section', 'report-lecturer'].forEach((id) => {
+      $(id).addEventListener('change', () => {
+        if (id === 'report-date-from' || id === 'report-date-to') {
+          document.querySelectorAll('.quick-date-btn').forEach((b) => b.classList.remove('active'));
+        }
+        renderReportsTable();
+      });
+    });
+
+    $('reset-report-filters-btn').addEventListener('click', () => {
+      $('report-dept').value = '';
+      $('report-grade').value = '';
+      $('report-section').value = '';
+      $('report-lecturer').value = '';
+      applyQuickDateRange('all');
+    });
+
+    $('export-filtered-reports-btn').addEventListener('click', exportFilteredReportsToExcel);
+
+    $('reports-table-body').addEventListener('click', (e) => {
+      const openBtn = e.target.closest('[data-open-session]');
+      if (openBtn) {
+        const s = state.sessions.find((x) => x.id === openBtn.getAttribute('data-open-session'));
+        if (s) openSessionDetailModal(s);
+        return;
+      }
+      const expBtn = e.target.closest('[data-export-session]');
+      if (expBtn) {
+        const s = state.sessions.find((x) => x.id === expBtn.getAttribute('data-export-session'));
+        if (s) exportSingleSessionToExcel(s);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-session]');
+      if (delBtn) {
+        requestDeleteSession(delBtn.getAttribute('data-delete-session'));
+      }
+    });
+
+    // Yoklama Detay Modalı
+    document.querySelectorAll('[data-detail-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.detailActiveTab = btn.getAttribute('data-detail-tab');
+        renderSessionDetailModal();
+      });
+    });
+    $('detail-export-excel-btn').addEventListener('click', () => {
+      if (state.detailSession) exportSingleSessionToExcel(state.detailSession);
+    });
+
+    // Öğretim Görevlisi Paneli
+    document.querySelectorAll('[data-lecturer-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchLecturerTab(btn.getAttribute('data-lecturer-tab')));
+    });
+
+    const refreshLecturer = async (btn) => {
+      setButtonLoading(btn, true, '');
+      try {
+        await loadLecturerData();
+      } catch (err) {
+        showToast(formatSupabaseError(err), 'danger');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    };
+    $('lecturer-refresh-btn').addEventListener('click', (e) => refreshLecturer(e.currentTarget));
+    $('lecturer-history-refresh-btn').addEventListener('click', (e) => refreshLecturer(e.currentTarget));
+
+    $('lecturer-assignments-grid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-start-assignment]');
+      if (card) startAttendanceForAssignment(card.getAttribute('data-start-assignment'));
+    });
+    $('lecturer-assignments-grid').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('[data-start-assignment]');
+      if (card) {
+        e.preventDefault();
+        startAttendanceForAssignment(card.getAttribute('data-start-assignment'));
+      }
+    });
+
+    $('back-to-courses-btn').addEventListener('click', exitTakingMode);
+
+    $('reset-all-present-btn').addEventListener('click', () => {
+      state.takingStudents.forEach((st) => state.attendanceMap.set(st.id, 'present'));
+      state.takingStatusFilter = null;
+      updateTakingCounters();
+      renderTakingStudentsList();
+    });
+
+    document.querySelectorAll('[data-status-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-status-filter');
+        state.takingStatusFilter = state.takingStatusFilter === target ? null : target;
+        updateTakingCounters();
+        renderTakingStudentsList();
+      });
+    });
+
+    $('lecturer-student-search').addEventListener('input', (e) => {
+      state.takingSearchQuery = e.target.value;
+      $('clear-lecturer-search-btn').classList.toggle('d-none', !state.takingSearchQuery);
+      renderTakingStudentsList();
+    });
+
+    $('clear-lecturer-search-btn').addEventListener('click', () => {
+      state.takingSearchQuery = '';
+      $('lecturer-student-search').value = '';
+      $('clear-lecturer-search-btn').classList.add('d-none');
+      renderTakingStudentsList();
+    });
+
+    $('lecturer-students-list').addEventListener('click', (e) => {
+      const row = e.target.closest('.attendance-row');
+      if (!row) return;
+      cycleStudentStatus(row.getAttribute('data-student-id'), row);
+    });
+    $('lecturer-students-list').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const row = e.target.closest('.attendance-row');
+      if (!row) return;
+      e.preventDefault();
+      cycleStudentStatus(row.getAttribute('data-student-id'), row);
+    });
+
+    $('open-submit-confirm-btn').addEventListener('click', openSubmitConfirmModal);
+    $('confirm-submit-attendance-btn').addEventListener('click', handleSubmitAttendance);
+
+    $('lecturer-history-list').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-open-lecturer-session]');
+      if (!card) return;
+      const s = state.lecturerSessions.find((x) => x.id === card.getAttribute('data-open-lecturer-session'));
+      if (s) openSessionDetailModal(s);
+    });
+    $('lecturer-history-list').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('[data-open-lecturer-session]');
+      if (!card) return;
+      e.preventDefault();
+      const s = state.lecturerSessions.find((x) => x.id === card.getAttribute('data-open-lecturer-session'));
+      if (s) openSessionDetailModal(s);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // BAŞLATMA (BOOTSTRAP)
+  // --------------------------------------------------------------------------
+  async function init() {
+    // Modal örneklerini oluştur
+    modals.student = new bootstrap.Modal($('student-modal'));
+    modals.import = new bootstrap.Modal($('import-modal'));
+    modals.userEdit = new bootstrap.Modal($('user-edit-modal'));
+    modals.detail = new bootstrap.Modal($('attendance-detail-modal'));
+    modals.submitConfirm = new bootstrap.Modal($('submit-confirm-modal'));
+    modals.confirm = new bootstrap.Modal($('confirm-modal'));
+
+    // İlk dili tüm DOM'a uygula
+    window.I18N.setLang(window.I18N.getLang(), false);
+
+    bindEvents();
+    initPWA();
+
+    // Supabase konfigürasyon kontrolü
+    if (!window.isSupabaseConfigured()) {
+      $('config-warning-banner').classList.remove('d-none');
+      resetToAuthView();
+      showLoader(false);
+      return;
+    }
+
+    if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+      resetToAuthView();
+      showAuthAlert(t('err_network'));
+      showLoader(false);
+      return;
+    }
+
+    state.sb = window.supabase.createClient(
+      window.APP_CONFIG.SUPABASE_URL.trim(),
+      window.APP_CONFIG.SUPABASE_ANON_KEY.trim(),
+      {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true
+        }
+      }
+    );
+
+    // Mevcut oturumu kontrol et
+    try {
+      const { data, error } = await state.sb.auth.getSession();
+      if (error) throw error;
+
+      if (data && data.session && data.session.user) {
+        await loadAuthenticatedUser(data.session.user, false);
+      } else {
+        resetToAuthView();
+        showLoader(false);
+      }
+    } catch (err) {
+      resetToAuthView();
+      showAuthAlert(formatSupabaseError(err));
+      showLoader(false);
+    }
+
+    // Oturum sonlandığında otomatik giriş ekranına dön
+    state.sb.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        resetToAuthView();
+      }
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
