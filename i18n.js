@@ -1,5 +1,5 @@
 /**
- * Çoklu Dil (TR / EN / AR) ve Tam RTL Yönetim Modülü
+ * Çoklu Dil (TR / EN / AR) ve Tam RTL Yönetim Modülü (v2)
  */
 (function () {
   'use strict';
@@ -49,10 +49,9 @@
       // Roles
       role_admin: 'Yönetici',
       role_lecturer: 'Öğretim Görevlisi',
+      all_roles: 'Tüm Roller',
 
-      // Auth
-      auth_signin_tab: 'Giriş Yap',
-      auth_signup_tab: 'Öğretim Görevlisi Kaydı',
+      // Auth (Sign-In Only)
       auth_email: 'E-posta Adresi',
       auth_email_placeholder: 'ad.soyad@universite.edu.tr',
       auth_password: 'Şifre',
@@ -60,12 +59,9 @@
       auth_full_name: 'Ad Soyad',
       auth_full_name_placeholder: 'Dr. Öğr. Üyesi Ayşe Yılmaz',
       auth_signin_btn: 'Güvenli Giriş Yap',
-      auth_signup_btn: 'Hesap Oluştur',
-      auth_signup_note: 'Yeni kayıtlar otomatik olarak Öğretim Görevlisi rolüyle oluşturulur. Ders atamanız yönetici tarafından yapılacaktır.',
-      auth_signup_success_confirm: 'Kayıt başarılı! Lütfen e-posta adresinize gönderilen doğrulama bağlantısına tıklayıp giriş yapın.',
-      auth_signup_success_login: 'Kayıt başarılı! Hesabınıza yönlendiriliyorsunuz...',
+      auth_admin_only_note: 'Öğretim görevlisi hesapları yalnızca sistem yöneticisi tarafından oluşturulur. Hesabınız yoksa yöneticinizle iletişime geçin.',
       auth_err_invalid: 'E-posta veya şifre hatalı.',
-      auth_err_unconfirmed: 'E-posta adresiniz henüz doğrulanmamış. Lütfen gelen kutunuzu kontrol edin.',
+      auth_err_unconfirmed: 'E-posta adresiniz henüz doğrulanmamış. Yöneticinizden hesabınızı güncellemesini isteyin.',
       auth_err_password_len: 'Şifre en az 6 karakter olmalıdır.',
       auth_err_profile_missing: 'Kullanıcı profili bulunamadı. Lütfen schema.sql dosyasının çalıştırıldığından emin olun.',
       auth_welcome: 'Hoş geldiniz, {name}!',
@@ -74,7 +70,8 @@
       // Admin Navigation
       nav_dashboard: 'Özet',
       nav_students: 'Öğrenciler',
-      nav_assignments: 'Bölüm & Atamalar',
+      nav_academic: 'Bölüm, Sınıf & Şube',
+      nav_users_assign: 'Kullanıcılar & Atamalar',
       nav_reports: 'Yoklama Raporları',
 
       // Admin Dashboard
@@ -94,13 +91,16 @@
       select_department: 'Bölüm Seçin',
       all_departments: 'Tüm Bölümler',
       grade: 'Sınıf',
+      grades: 'Sınıflar',
       select_grade: 'Sınıf Seçin',
       all_grades: 'Tüm Sınıflar',
       grade_label: '{n}. Sınıf',
       section: 'Şube',
+      sections: 'Şubeler',
       select_section: 'Şube Seçin',
       all_sections: 'Tüm Şubeler',
       section_label: '{s} Şubesi',
+      sort_order: 'Sıra',
       student_no: 'Öğrenci No',
       full_name: 'Ad Soyad',
       course_name: 'Ders Adı',
@@ -141,45 +141,90 @@
 
       // Excel Import Modal
       import_modal_title: 'Excel İle Toplu Öğrenci Yükleme',
-      import_help_text: 'Sütun başlıkları StudentNo, FullName, Department, Grade (1-4) ve Section (A, B, C) olmalıdır. Mevcut öğrenci numaraları otomatik güncellenir (upsert).',
+      import_help_text: 'Sütun başlıkları StudentNo, FullName, Department, Grade ve Section olmalıdır. Mevcut öğrenci numaraları otomatik güncellenir (upsert).',
       import_file_label: 'Excel Dosyası Seçin (.xlsx, .xls, .csv)',
-      import_auto_create_dept: 'Listede sistemde olmayan bölüm varsa otomatik oluştur',
+      import_auto_create_missing: 'Listede sistemde tanımlı olmayan bölüm, sınıf veya şube varsa otomatik oluştur',
       import_preview_valid: 'Geçerli satır: {count}',
       import_preview_invalid: 'Hatalı satır: {count}',
       import_confirm_btn: '{count} Öğrenciyi Aktar',
       import_no_rows: 'Dosyada içe aktarılacak geçerli satır bulunamadı.',
       import_success: '{count} öğrenci başarıyla veritabanına aktarıldı.',
       import_err_row_missing: 'Satır {row}: Zorunlu alan eksik.',
-      import_err_grade: 'Satır {row}: Sınıf 1 ile 4 arasında olmalıdır ({val}).',
-      import_err_section: 'Satır {row}: Şube A, B veya C olmalıdır ({val}).',
-      import_err_dept_unknown: 'Satır {row}: "{val}" bölümü sistemde bulunamadı.',
+      import_err_dept_unknown: 'Satır {row}: "{val}" bölümü sistemde tanımlı değil.',
+      import_err_grade_unknown: 'Satır {row}: "{val}" sınıfı sistemde tanımlı değil.',
+      import_err_section_unknown: 'Satır {row}: "{val}" şubesi sistemde tanımlı değil.',
       template_downloaded: 'Örnek Excel şablonu indirildi.',
 
-      // Admin Departments & Assignments
+      // Admin Academic Structure (Departments, Grades, Sections)
       dept_mgmt_title: 'Bölüm Yönetimi',
       dept_name_placeholder: 'Yeni bölüm adı (Örn: Fizik)',
-      dept_add_btn: 'Bölüm Ekle',
+      dept_add_btn: 'Ekle',
+      dept_modal_edit: 'Bölümü Düzenle',
       dept_added: 'Bölüm eklendi.',
+      dept_updated: 'Bölüm güncellendi.',
       dept_deleted: 'Bölüm silindi.',
       dept_delete_confirm: '"{name}" bölümünü silmek istediğinize emin misiniz?',
       dept_err_duplicate: 'Bu isimde bir bölüm zaten mevcut.',
       dept_err_in_use: 'Bu bölüme kayıtlı öğrenciler veya yoklamalar bulunduğu için silinemez.',
 
-      assign_mgmt_title: 'Öğretim Görevlisi Ders / Şube Atama',
-      assign_btn: 'Atama Yap',
+      grades_mgmt_title: 'Sınıf Yönetimi',
+      grade_code: 'Sınıf Kodu',
+      grade_code_placeholder: 'Örn: 5 veya Hazırlık',
+      grade_name: 'Görünen Ad',
+      grade_name_placeholder: 'Örn: 5. Sınıf',
+      grade_add_btn: 'Sınıf Ekle',
+      grade_modal_add: 'Yeni Sınıf Ekle',
+      grade_modal_edit: 'Sınıfı Düzenle',
+      grade_added: 'Sınıf eklendi.',
+      grade_updated: 'Sınıf güncellendi.',
+      grade_deleted: 'Sınıf silindi.',
+      grade_delete_confirm: '"{name}" sınıfını silmek istediğinize emin misiniz?',
+      grade_err_duplicate: 'Bu sınıf kodu zaten mevcut.',
+      grade_err_in_use: 'Bu sınıfa kayıtlı öğrenciler, atamalar veya yoklamalar bulunduğu için silinemez.',
+      grades_empty: 'Henüz sınıf tanımlanmamış.',
+
+      sections_mgmt_title: 'Şube Yönetimi',
+      section_name_placeholder: 'Yeni şube (Örn: D veya İÖ)',
+      section_add_btn: 'Şube Ekle',
+      section_modal_add: 'Yeni Şube Ekle',
+      section_modal_edit: 'Şubeyi Düzenle',
+      section_added: 'Şube eklendi.',
+      section_updated: 'Şube güncellendi.',
+      section_deleted: 'Şube silindi.',
+      section_delete_confirm: '"{name}" şubesini silmek istediğinize emin misiniz?',
+      section_err_duplicate: 'Bu şube adı zaten mevcut.',
+      section_err_in_use: 'Bu şubeye kayıtlı öğrenciler, atamalar veya yoklamalar bulunduğu için silinemez.',
+      sections_empty: 'Henüz şube tanımlanmamış.',
+
+      // Admin Users & Course Assignments
+      users_mgmt_title: 'Kullanıcı Yönetimi (Öğretim Görevlileri & Yöneticiler)',
+      users_mgmt_hint: 'Buradan oluşturduğunuz kullanıcılar e-posta doğrulaması gerekmeden belirlediğiniz şifre ile hemen giriş yapabilir.',
+      user_add_btn: 'Yeni Kullanıcı Ekle',
+      user_modal_add: 'Yeni Kullanıcı Oluştur',
+      user_modal_edit: 'Kullanıcıyı Düzenle',
+      user_role: 'Rol',
+      user_instant_note: 'E-posta doğrulaması gerekmez; kullanıcı verdiğiniz e-posta ve şifre ile anında giriş yapabilir.',
+      user_password_optional_hint: 'Şifreyi değiştirmek istemiyorsanız boş bırakın (yeni şifre en az 6 karakter).',
+      user_generate_pwd: 'Oluştur',
+      user_created: 'Kullanıcı oluşturuldu ve anında aktif edildi.',
+      user_updated: 'Kullanıcı bilgileri güncellendi.',
+      user_deleted: 'Kullanıcı hesabı silindi.',
+      user_delete_confirm: '"{name}" ({email}) kullanıcısını ve bağlı ders atamalarını kalıcı olarak silmek istediğinize emin misiniz?',
+      user_err_email_exists: 'Bu e-posta adresi zaten başka bir kullanıcıya kayıtlı.',
+      user_self_demote_err: 'Kendi yönetici yetkinizi kaldıramazsınız.',
+      user_err_self_delete: 'Kendi hesabınızı silemezsiniz.',
+      user_search_placeholder: 'Ad soyad veya e-posta ara...',
+      user_quick_assign: 'Görevlendir',
+      user_assigned_count: '{count} ders',
+
+      assign_mgmt_title: 'Öğretim Görevlisi Ders / Şube Görevlendirme',
+      assign_btn: 'Görevlendir',
       assign_list_title: 'Aktif Ders Atamaları',
       assign_added: 'Ders ve şube ataması kaydedildi.',
       assign_deleted: 'Atama kaldırıldı.',
       assign_delete_confirm: '{lecturer} için "{course}" ({dept} {grade}-{section}) atamasını kaldırmak istiyor musunuz?',
       assign_err_duplicate: 'Bu öğretim görevlisine aynı ders ve şube zaten atanmış.',
       assign_empty: 'Henüz ders/şube ataması yapılmamış.',
-
-      users_mgmt_title: 'Kayıtlı Kullanıcılar ve Roller',
-      users_mgmt_hint: 'Yeni öğretim görevlileri giriş ekranındaki "Öğretim Görevlisi Kaydı" sekmesinden veya Supabase Auth panelinden eklenebilir.',
-      user_edit_modal_title: 'Kullanıcı Profilini Düzenle',
-      user_role: 'Rol',
-      user_updated: 'Kullanıcı bilgileri güncellendi.',
-      user_self_demote_err: 'Kendi yönetici yetkinizi kaldıramazsınız.',
 
       // Admin Reports
       reports_title: 'Yoklama Raporları',
@@ -267,10 +312,9 @@
       // Roles
       role_admin: 'Admin',
       role_lecturer: 'Lecturer',
+      all_roles: 'All Roles',
 
       // Auth
-      auth_signin_tab: 'Sign In',
-      auth_signup_tab: 'Lecturer Sign Up',
       auth_email: 'Email Address',
       auth_email_placeholder: 'name@university.edu',
       auth_password: 'Password',
@@ -278,12 +322,9 @@
       auth_full_name: 'Full Name',
       auth_full_name_placeholder: 'Dr. Jane Smith',
       auth_signin_btn: 'Sign In Securely',
-      auth_signup_btn: 'Create Account',
-      auth_signup_note: 'New accounts are automatically created with the Lecturer role. Course assignments are managed by the Admin.',
-      auth_signup_success_confirm: 'Account created! Please click the verification link sent to your email before signing in.',
-      auth_signup_success_login: 'Account created! Redirecting to your dashboard...',
+      auth_admin_only_note: 'Lecturer accounts are created directly by the system administrator. Contact your admin if you need an account.',
       auth_err_invalid: 'Invalid email or password.',
-      auth_err_unconfirmed: 'Your email address is not confirmed yet. Please check your inbox.',
+      auth_err_unconfirmed: 'Your account email is not confirmed. Please ask your administrator to update your account.',
       auth_err_password_len: 'Password must be at least 6 characters long.',
       auth_err_profile_missing: 'User profile not found. Please ensure schema.sql has been executed.',
       auth_welcome: 'Welcome, {name}!',
@@ -292,7 +333,8 @@
       // Admin Navigation
       nav_dashboard: 'Dashboard',
       nav_students: 'Students',
-      nav_assignments: 'Departments & Assignments',
+      nav_academic: 'Departments, Grades & Sections',
+      nav_users_assign: 'Users & Assignments',
       nav_reports: 'Attendance Reports',
 
       // Admin Dashboard
@@ -312,13 +354,16 @@
       select_department: 'Select Department',
       all_departments: 'All Departments',
       grade: 'Grade',
+      grades: 'Grades',
       select_grade: 'Select Grade',
       all_grades: 'All Grades',
       grade_label: 'Grade {n}',
       section: 'Section',
+      sections: 'Sections',
       select_section: 'Select Section',
       all_sections: 'All Sections',
       section_label: 'Section {s}',
+      sort_order: 'Order',
       student_no: 'Student No',
       full_name: 'Full Name',
       course_name: 'Course Name',
@@ -359,45 +404,90 @@
 
       // Excel Import Modal
       import_modal_title: 'Bulk Import Students from Excel',
-      import_help_text: 'Required columns: StudentNo, FullName, Department, Grade (1-4), and Section (A, B, C). Existing student numbers are updated automatically (upsert).',
+      import_help_text: 'Required columns: StudentNo, FullName, Department, Grade, and Section. Existing student numbers are updated automatically (upsert).',
       import_file_label: 'Choose Excel File (.xlsx, .xls, .csv)',
-      import_auto_create_dept: 'Automatically create departments not yet in the system',
+      import_auto_create_missing: 'Automatically create any missing department, grade, or section',
       import_preview_valid: 'Valid rows: {count}',
       import_preview_invalid: 'Invalid rows: {count}',
       import_confirm_btn: 'Import {count} Students',
       import_no_rows: 'No valid rows found in the selected file.',
       import_success: '{count} students imported successfully.',
       import_err_row_missing: 'Row {row}: Missing required field.',
-      import_err_grade: 'Row {row}: Grade must be between 1 and 4 ({val}).',
-      import_err_section: 'Row {row}: Section must be A, B, or C ({val}).',
-      import_err_dept_unknown: 'Row {row}: Department "{val}" does not exist.',
+      import_err_dept_unknown: 'Row {row}: Department "{val}" is not defined.',
+      import_err_grade_unknown: 'Row {row}: Grade "{val}" is not defined.',
+      import_err_section_unknown: 'Row {row}: Section "{val}" is not defined.',
       template_downloaded: 'Sample Excel template downloaded.',
 
-      // Admin Departments & Assignments
-      dept_mgmt_title: 'Department Management',
-      dept_name_placeholder: 'New department name (e.g., Physics)',
-      dept_add_btn: 'Add Department',
+      // Admin Academic Structure
+      dept_mgmt_title: 'Departments',
+      dept_name_placeholder: 'New department (e.g., Physics)',
+      dept_add_btn: 'Add',
+      dept_modal_edit: 'Edit Department',
       dept_added: 'Department added.',
+      dept_updated: 'Department updated.',
       dept_deleted: 'Department deleted.',
       dept_delete_confirm: 'Are you sure you want to delete the "{name}" department?',
       dept_err_duplicate: 'A department with this name already exists.',
       dept_err_in_use: 'Cannot delete this department because students or attendance records reference it.',
+
+      grades_mgmt_title: 'Grades / Years',
+      grade_code: 'Grade Code',
+      grade_code_placeholder: 'e.g., 5 or Prep',
+      grade_name: 'Display Name',
+      grade_name_placeholder: 'e.g., Grade 5',
+      grade_add_btn: 'Add Grade',
+      grade_modal_add: 'Add New Grade',
+      grade_modal_edit: 'Edit Grade',
+      grade_added: 'Grade added.',
+      grade_updated: 'Grade updated.',
+      grade_deleted: 'Grade deleted.',
+      grade_delete_confirm: 'Are you sure you want to delete grade "{name}"?',
+      grade_err_duplicate: 'A grade with this code already exists.',
+      grade_err_in_use: 'Cannot delete this grade because students, assignments, or sessions reference it.',
+      grades_empty: 'No grades defined yet.',
+
+      sections_mgmt_title: 'Sections',
+      section_name_placeholder: 'New section (e.g., D or Evening)',
+      section_add_btn: 'Add Section',
+      section_modal_add: 'Add New Section',
+      section_modal_edit: 'Edit Section',
+      section_added: 'Section added.',
+      section_updated: 'Section updated.',
+      section_deleted: 'Section deleted.',
+      section_delete_confirm: 'Are you sure you want to delete section "{name}"?',
+      section_err_duplicate: 'A section with this name already exists.',
+      section_err_in_use: 'Cannot delete this section because students, assignments, or sessions reference it.',
+      sections_empty: 'No sections defined yet.',
+
+      // Admin Users & Assignments
+      users_mgmt_title: 'User Management (Lecturers & Admins)',
+      users_mgmt_hint: 'Accounts created here are instantly active with no email verification required.',
+      user_add_btn: 'Add User',
+      user_modal_add: 'Create New User',
+      user_modal_edit: 'Edit User',
+      user_role: 'Role',
+      user_instant_note: 'No email verification needed — the user can sign in immediately with the email and password you set.',
+      user_password_optional_hint: 'Leave blank to keep current password (min. 6 characters if changing).',
+      user_generate_pwd: 'Generate',
+      user_created: 'User created and activated immediately.',
+      user_updated: 'User details updated.',
+      user_deleted: 'User account deleted.',
+      user_delete_confirm: 'Permanently delete "{name}" ({email}) and their course assignments?',
+      user_err_email_exists: 'This email address is already registered.',
+      user_self_demote_err: 'You cannot remove your own admin privileges.',
+      user_err_self_delete: 'You cannot delete your own account.',
+      user_search_placeholder: 'Search by name or email...',
+      user_quick_assign: 'Assign',
+      user_assigned_count: '{count} courses',
 
       assign_mgmt_title: 'Assign Courses & Sections to Lecturers',
       assign_btn: 'Assign',
       assign_list_title: 'Active Course Assignments',
       assign_added: 'Course assignment created.',
       assign_deleted: 'Assignment removed.',
-      assign_delete_confirm: 'Remove "{course}" ({dept} Grade {grade}-{section}) from {lecturer}?',
+      assign_delete_confirm: 'Remove "{course}" ({dept} {grade}-{section}) from {lecturer}?',
       assign_err_duplicate: 'This exact course and section is already assigned to the lecturer.',
       assign_empty: 'No course assignments created yet.',
-
-      users_mgmt_title: 'Registered Users & Roles',
-      users_mgmt_hint: 'New lecturers can register via the "Lecturer Sign Up" tab on the login page or be added from the Supabase Auth Dashboard.',
-      user_edit_modal_title: 'Edit User Profile',
-      user_role: 'Role',
-      user_updated: 'User profile updated.',
-      user_self_demote_err: 'You cannot remove your own admin privileges.',
 
       // Admin Reports
       reports_title: 'Attendance Reports',
@@ -485,10 +575,9 @@
       // Roles
       role_admin: 'مدير النظام',
       role_lecturer: 'عضو هيئة تدريس',
+      all_roles: 'جميع الصلاحيات',
 
       // Auth
-      auth_signin_tab: 'تسجيل الدخول',
-      auth_signup_tab: 'تسجيل عضو هيئة تدريس',
       auth_email: 'البريد الإلكتروني',
       auth_email_placeholder: 'name@university.edu',
       auth_password: 'كلمة المرور',
@@ -496,12 +585,9 @@
       auth_full_name: 'الاسم الكامل',
       auth_full_name_placeholder: 'د. أحمد محمد العلي',
       auth_signin_btn: 'تسجيل الدخول الآمن',
-      auth_signup_btn: 'إنشاء حساب',
-      auth_signup_note: 'تُنشأ الحسابات الجديدة تلقائياً بصلاحية عضو هيئة تدريس، ويقوم مدير النظام بإسناد المواد والشعب لاحقاً.',
-      auth_signup_success_confirm: 'تم إنشاء الحساب بنجاح! يرجى تأكيد بريدك الإلكتروني عبر الرابط المرسل ثم تسجيل الدخول.',
-      auth_signup_success_login: 'تم إنشاء الحساب بنجاح! جارٍ تحويلك إلى لوحة التحكم...',
+      auth_admin_only_note: 'يتم إنشاء حسابات أعضاء هيئة التدريس حصرياً من قبل مدير النظام. يرجى التواصل مع الإدارة للحصول على حساب.',
       auth_err_invalid: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
-      auth_err_unconfirmed: 'لم يتم تأكيد بريدك الإلكتروني بعد. يرجى مراجعة صندوق الوارد.',
+      auth_err_unconfirmed: 'لم يتم تأكيد البريد الإلكتروني بعد. يرجى مراجعة مدير النظام.',
       auth_err_password_len: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
       auth_err_profile_missing: 'لم يتم العثور على ملف المستخدم. يرجى التأكد من تنفيذ ملف schema.sql.',
       auth_welcome: 'مرحباً بك، {name}!',
@@ -510,7 +596,8 @@
       // Admin Navigation
       nav_dashboard: 'لوحة المعلومات',
       nav_students: 'الطلاب',
-      nav_assignments: 'الأقسام والتعيينات',
+      nav_academic: 'الأقسام والصفوف والشعب',
+      nav_users_assign: 'المستخدمون والتعيينات',
       nav_reports: 'تقارير الحضور',
 
       // Admin Dashboard
@@ -530,13 +617,16 @@
       select_department: 'اختر القسم',
       all_departments: 'جميع الأقسام',
       grade: 'السنة الدراسية',
+      grades: 'السنوات الدراسية',
       select_grade: 'اختر السنة',
       all_grades: 'جميع السنوات',
       grade_label: 'السنة {n}',
       section: 'الشعبة',
+      sections: 'الشعب',
       select_section: 'اختر الشعبة',
       all_sections: 'جميع الشعب',
       section_label: 'الشعبة {s}',
+      sort_order: 'الترتيب',
       student_no: 'الرقم الجامعي',
       full_name: 'الاسم الكامل',
       course_name: 'اسم المادة',
@@ -577,29 +667,81 @@
 
       // Excel Import Modal
       import_modal_title: 'استيراد الطلاب جماعياً عبر Excel',
-      import_help_text: 'يجب أن يحتوي الملف على الأعمدة: StudentNo, FullName, Department, Grade (1-4), Section (A, B, C). يتم تحديث الأرقام الجامعية الموجودة تلقائياً (upsert).',
+      import_help_text: 'يجب أن يحتوي الملف على الأعمدة: StudentNo, FullName, Department, Grade, Section. يتم تحديث الأرقام الجامعية الموجودة تلقائياً (upsert).',
       import_file_label: 'اختر ملف Excel (.xlsx, .xls, .csv)',
-      import_auto_create_dept: 'إنشاء الأقسام غير الموجودة في النظام تلقائياً',
+      import_auto_create_missing: 'إنشاء الأقسام أو السنوات أو الشعب غير المسجلة في النظام تلقائياً',
       import_preview_valid: 'صفوف صالحة: {count}',
       import_preview_invalid: 'صفوف بها أخطاء: {count}',
       import_confirm_btn: 'استيراد {count} طالب',
       import_no_rows: 'لم يتم العثور على صفوف صالحة للاستيراد.',
       import_success: 'تم استيراد {count} طالب إلى قاعدة البيانات بنجاح.',
       import_err_row_missing: 'الصف {row}: يوجد حقل مطلوب فارغ.',
-      import_err_grade: 'الصف {row}: يجب أن تكون السنة بين 1 و 4 ({val}).',
-      import_err_section: 'الصف {row}: يجب أن تكون الشعبة A أو B أو C ({val}).',
       import_err_dept_unknown: 'الصف {row}: القسم "{val}" غير مسجل في النظام.',
+      import_err_grade_unknown: 'الصف {row}: السنة "{val}" غير مسجلة في النظام.',
+      import_err_section_unknown: 'الصف {row}: الشعبة "{val}" غير مسجلة في النظام.',
       template_downloaded: 'تم تنزيل نموذج Excel بنجاح.',
 
-      // Admin Departments & Assignments
+      // Admin Academic Structure
       dept_mgmt_title: 'إدارة الأقسام',
       dept_name_placeholder: 'اسم القسم الجديد (مثال: الفيزياء)',
-      dept_add_btn: 'إضافة قسم',
+      dept_add_btn: 'إضافة',
+      dept_modal_edit: 'تعديل القسم',
       dept_added: 'تمت إضافة القسم بنجاح.',
+      dept_updated: 'تم تحديث القسم بنجاح.',
       dept_deleted: 'تم حذف القسم.',
       dept_delete_confirm: 'هل أنت متأكد من حذف قسم "{name}"؟',
       dept_err_duplicate: 'يوجد قسم مسجل بهذا الاسم بالفعل.',
       dept_err_in_use: 'لا يمكن حذف هذا القسم لارتباطه بطلاب أو سجلات حضور.',
+
+      grades_mgmt_title: 'إدارة السنوات الدراسية',
+      grade_code: 'رمز السنة',
+      grade_code_placeholder: 'مثال: 5 أو تحضيري',
+      grade_name: 'الاسم الظاهر',
+      grade_name_placeholder: 'مثال: السنة الخامسة',
+      grade_add_btn: 'إضافة سنة',
+      grade_modal_add: 'إضافة سنة دراسية جديدة',
+      grade_modal_edit: 'تعديل السنة الدراسية',
+      grade_added: 'تمت إضافة السنة الدراسية بنجاح.',
+      grade_updated: 'تم تحديث السنة الدراسية بنجاح.',
+      grade_deleted: 'تم حذف السنة الدراسية.',
+      grade_delete_confirm: 'هل أنت متأكد من حذف "{name}"؟',
+      grade_err_duplicate: 'رمز السنة مسجل مسبقاً.',
+      grade_err_in_use: 'لا يمكن حذف هذه السنة لارتباطها بطلاب أو تعيينات أو سجلات حضور.',
+      grades_empty: 'لم يتم إضافة سنوات دراسية بعد.',
+
+      sections_mgmt_title: 'إدارة الشعب',
+      section_name_placeholder: 'شعبة جديدة (مثال: D أو مسائي)',
+      section_add_btn: 'إضافة شعبة',
+      section_modal_add: 'إضافة شعبة جديدة',
+      section_modal_edit: 'تعديل الشعبة',
+      section_added: 'تمت إضافة الشعبة بنجاح.',
+      section_updated: 'تم تحديث الشعبة بنجاح.',
+      section_deleted: 'تم حذف الشعبة.',
+      section_delete_confirm: 'هل أنت متأكد من حذف الشعبة "{name}"؟',
+      section_err_duplicate: 'اسم الشعبة مسجل مسبقاً.',
+      section_err_in_use: 'لا يمكن حذف هذه الشعبة لارتباطها بطلاب أو تعيينات أو سجلات حضور.',
+      sections_empty: 'لم يتم إضافة شعب بعد.',
+
+      // Admin Users & Assignments
+      users_mgmt_title: 'إدارة المستخدمين (أعضاء هيئة التدريس والمدراء)',
+      users_mgmt_hint: 'الحسابات المنشأة هنا تعمل فوراً دون الحاجة لتأكيد البريد الإلكتروني.',
+      user_add_btn: 'إضافة مستخدم جديد',
+      user_modal_add: 'إنشاء مستخدم جديد',
+      user_modal_edit: 'تعديل المستخدم',
+      user_role: 'الصلاحية',
+      user_instant_note: 'لا يلزم تأكيد البريد الإلكتروني؛ يمكن للمستخدم تسجيل الدخول فوراً بالبريد وكلمة المرور المحددين.',
+      user_password_optional_hint: 'اتركه فارغاً للإبقاء على كلمة المرور الحالية (6 أحرف على الأقل عند التغيير).',
+      user_generate_pwd: 'توليد',
+      user_created: 'تم إنشاء الحساب وتفعيله فوراً.',
+      user_updated: 'تم تحديث بيانات المستخدم بنجاح.',
+      user_deleted: 'تم حذف حساب المستخدم نهائياً.',
+      user_delete_confirm: 'هل أنت متأكد من حذف "{name}" ({email}) وجميع تعييناته نهائياً؟',
+      user_err_email_exists: 'هذا البريد الإلكتروني مسجل مسبقاً لحساب آخر.',
+      user_self_demote_err: 'لا يمكنك إزالة صلاحية المدير من حسابك الحالي.',
+      user_err_self_delete: 'لا يمكنك حذف حسابك الحالي.',
+      user_search_placeholder: 'ابحث بالاسم أو البريد الإلكتروني...',
+      user_quick_assign: 'تعيين',
+      user_assigned_count: '{count} مواد',
 
       assign_mgmt_title: 'تعيين المواد والشعب لأعضاء هيئة التدريس',
       assign_btn: 'إسناد المادة',
@@ -609,13 +751,6 @@
       assign_delete_confirm: 'هل تريد إلغاء تعيين مادة "{course}" ({dept} {grade}-{section}) من {lecturer}؟',
       assign_err_duplicate: 'هذه المادة والشعبة مسندة بالفعل لنفس المحاضر.',
       assign_empty: 'لا توجد تعيينات مضافة حتى الآن.',
-
-      users_mgmt_title: 'المستخدمون المسجلون والصلاحيات',
-      users_mgmt_hint: 'يمكن لأعضاء هيئة التدريس الجدد التسجيل من شاشة الدخول أو إضافتهم من لوحة Supabase Auth.',
-      user_edit_modal_title: 'تعديل ملف المستخدم',
-      user_role: 'الصلاحية',
-      user_updated: 'تم تحديث بيانات المستخدم بنجاح.',
-      user_self_demote_err: 'لا يمكنك إزالة صلاحية المدير من حسابك الحالي.',
 
       // Admin Reports
       reports_title: 'تقارير الحضور والغياب',
@@ -782,8 +917,15 @@
     }
   }
 
-  function formatGrade(n) {
-    return t('grade_label', { n });
+  function formatGrade(code, customName) {
+    const strCode = String(code ?? '');
+    if (customName && customName !== `${strCode}. Sınıf`) {
+      return customName;
+    }
+    if (/^\d+$/.test(strCode)) {
+      return t('grade_label', { n: strCode });
+    }
+    return customName || strCode;
   }
 
   function formatSection(s) {
@@ -796,7 +938,6 @@
     return t('status_present');
   }
 
-  // İlk dili hemen uygula (DOM hazır olduğunda metinler de güncellenir)
   currentLang = detectInitialLang();
   document.documentElement.lang = currentLang;
   document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
