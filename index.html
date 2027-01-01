@@ -158,8 +158,13 @@
           </div>
         </div>
 
-        <!-- Right Controls: PWA Install, Language Switcher, Logout -->
+        <!-- Right Controls: Update Check, PWA Install, Language Switcher, Logout -->
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
+          <button type="button" id="check-update-btn" class="btn btn-sm btn-light border rounded-pill px-2 px-md-2.5 text-secondary" data-i18n-title="system_update_btn">
+            <i class="bi bi-cloud-arrow-down"></i>
+            <span class="d-none d-lg-inline ms-1 small" id="app-version-label">v2.1.0</span>
+          </button>
+
           <button type="button" class="btn btn-sm btn-outline-primary rounded-pill d-none pwa-install-btn" data-i18n-title="install_app">
             <i class="bi bi-download"></i>
             <span class="d-none d-md-inline ms-1" data-i18n="install_app">Uygulamayı Yükle</span>
@@ -178,6 +183,20 @@
         </div>
       </div>
     </nav>
+
+    <!-- Live PWA System Update Banner -->
+    <div id="update-available-banner" class="bg-primary text-white py-2 px-3 d-none">
+      <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2 small fw-semibold">
+          <i class="bi bi-stars"></i>
+          <span data-i18n="system_update_available">Yeni sistem güncellemesi hazır!</span>
+        </div>
+        <button type="button" id="apply-update-now-btn" class="btn btn-sm btn-light text-primary fw-bold rounded-pill px-3">
+          <i class="bi bi-arrow-repeat me-1"></i>
+          <span data-i18n="system_update_now">Şimdi Güncelle</span>
+        </button>
+      </div>
+    </div>
 
     <!-- ==================================================================== -->
     <!-- 2A. ADMIN PANEL                                                      -->
@@ -484,16 +503,35 @@
           <div class="card surface-card border-0 mb-4">
             <div class="card-header bg-transparent border-bottom py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
               <div>
-                <h3 class="h6 fw-bold mb-0">
-                  <i class="bi bi-people-fill text-primary me-1"></i>
-                  <span data-i18n="users_mgmt_title">Kullanıcı Yönetimi (Öğretim Görevlileri & Yöneticiler)</span>
-                </h3>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <h3 class="h6 fw-bold mb-0">
+                    <i class="bi bi-people-fill text-primary me-1"></i>
+                    <span data-i18n="users_mgmt_title">Kullanıcı Yönetimi (Öğretim Görevlileri & Yöneticiler)</span>
+                  </h3>
+                  <span id="users-role-summary-badge" class="badge bg-primary-subtle text-primary rounded-pill"></span>
+                </div>
                 <small class="text-secondary" data-i18n="users_mgmt_hint">Buradan oluşturduğunuz kullanıcılar e-posta doğrulaması gerekmeden belirlediğiniz şifre ile hemen giriş yapabilir.</small>
               </div>
               <button type="button" id="add-user-btn" class="btn btn-sm btn-primary rounded-3 fw-semibold px-3">
                 <i class="bi bi-person-plus-fill me-1"></i>
                 <span data-i18n="user_add_btn">Yeni Kullanıcı Ekle</span>
               </button>
+            </div>
+            <!-- Newly Created User Credentials Copy Banner -->
+            <div id="created-user-creds-banner" class="alert alert-success border-0 rounded-0 mb-0 py-2.5 px-3 d-none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="small">
+                  <div class="fw-bold"><i class="bi bi-check-circle-fill me-1"></i><span data-i18n="user_creds_ready_title">Kullanıcı oluşturuldu! Giriş bilgilerini paylaşabilirsiniz:</span></div>
+                  <div id="created-user-creds-text" class="font-mono mt-1"></div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <button type="button" id="copy-created-creds-btn" class="btn btn-sm btn-success fw-semibold rounded-pill px-3">
+                    <i class="bi bi-clipboard-check me-1"></i>
+                    <span data-i18n="user_copy_creds">Bilgileri Kopyala</span>
+                  </button>
+                  <button type="button" id="dismiss-created-creds-btn" class="btn-close btn-sm" aria-label="Close"></button>
+                </div>
+              </div>
             </div>
             <div class="card-body border-bottom py-2.5 bg-light bg-opacity-50">
               <div class="row g-2 align-items-center">
@@ -596,10 +634,26 @@
               <h2 class="h5 fw-bold mb-0" data-i18n="reports_title">Yoklama Raporları</h2>
               <span id="reports-summary-badge" class="badge bg-primary-subtle text-primary rounded-pill"></span>
             </div>
-            <button type="button" id="export-filtered-reports-btn" class="btn btn-sm btn-success rounded-3 fw-semibold">
-              <i class="bi bi-file-earmark-excel me-1"></i>
-              <span data-i18n="reports_export_all">Raporu Excel İndir</span>
-            </button>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn btn-primary fw-semibold" data-reports-view="sessions">
+                  <i class="bi bi-list-check me-1"></i>
+                  <span data-i18n="reports_view_sessions">Yoklama Oturumları</span>
+                </button>
+                <button type="button" class="btn btn-outline-primary fw-semibold" data-reports-view="absences">
+                  <i class="bi bi-person-exclamation me-1"></i>
+                  <span data-i18n="reports_view_absences">Öğrenci Devamsızlık Özeti</span>
+                </button>
+              </div>
+              <button type="button" id="export-filtered-reports-btn" class="btn btn-sm btn-success rounded-3 fw-semibold">
+                <i class="bi bi-file-earmark-excel me-1"></i>
+                <span data-i18n="reports_export_all">Raporu Excel İndir</span>
+              </button>
+              <button type="button" id="export-absences-btn" class="btn btn-sm btn-success rounded-3 fw-semibold d-none">
+                <i class="bi bi-file-earmark-excel me-1"></i>
+                <span data-i18n="absence_export_btn">Devamsızlık Özeti (.xlsx)</span>
+              </button>
+            </div>
           </div>
 
           <!-- Report Filters -->
@@ -645,8 +699,8 @@
             </div>
           </div>
 
-          <!-- Reports Table -->
-          <div class="card surface-card border-0">
+          <!-- Reports View A: Session-by-Session Table -->
+          <div id="reports-sessions-pane" class="card surface-card border-0">
             <div class="table-responsive">
               <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
@@ -660,6 +714,34 @@
                   </tr>
                 </thead>
                 <tbody id="reports-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Reports View B: Student Absence Summary Table -->
+          <div id="reports-absences-pane" class="card surface-card border-0 d-none">
+            <div class="card-header bg-transparent border-bottom py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <span id="absence-summary-badge" class="badge bg-danger-subtle text-danger rounded-pill"></span>
+              <div class="d-flex align-items-center gap-2">
+                <label for="absence-threshold-input" class="small fw-semibold text-secondary mb-0 text-nowrap" data-i18n="absence_threshold_label">Uyarı Eşiği (Yok ≥)</label>
+                <input type="number" id="absence-threshold-input" class="form-control form-control-sm text-center fw-bold" value="3" min="1" max="50" style="width: 72px;">
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th data-i18n="student_no">Öğrenci No</th>
+                    <th data-i18n="full_name">Ad Soyad</th>
+                    <th data-i18n="absence_sessions_col">Oturum</th>
+                    <th data-i18n="status_present">Var</th>
+                    <th data-i18n="status_absent">Yok</th>
+                    <th data-i18n="status_excused">İzinli</th>
+                    <th data-i18n="attendance_rate">Katılım</th>
+                    <th class="text-end" data-i18n="status">Durum</th>
+                  </tr>
+                </thead>
+                <tbody id="absences-table-body"></tbody>
               </table>
             </div>
           </div>
@@ -946,18 +1028,38 @@
               <div id="user-password-hint" class="form-text small d-none" data-i18n="user_password_optional_hint">Şifreyi değiştirmek istemiyorsanız boş bırakın (yeni şifre en az 6 karakter).</div>
             </div>
 
-            <div class="row g-2">
-              <div class="col-12 col-sm-6">
-                <label for="user-dept" class="form-label small fw-semibold" data-i18n="department">Bölüm</label>
-                <select class="form-select" id="user-dept"></select>
+            <div class="mb-3">
+              <label class="form-label small fw-semibold d-block mb-2" data-i18n="user_role">Rol</label>
+              <input type="hidden" id="user-role" value="lecturer">
+              <div class="row g-2" id="user-role-cards">
+                <div class="col-6">
+                  <div class="role-option-card active" role="button" tabindex="0" data-role-choice="lecturer">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <i class="bi bi-person-badge text-success fs-5"></i>
+                      <span class="fw-bold small text-dark" data-i18n="role_lecturer">Öğretim Görevlisi</span>
+                    </div>
+                    <div class="text-secondary" style="font-size: 0.72rem; line-height: 1.35;" data-i18n="user_role_lecturer_desc">Atandığı derslerde yoklama alır ve geçmişini görür.</div>
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="role-option-card" role="button" tabindex="0" data-role-choice="admin">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <i class="bi bi-shield-check text-primary fs-5"></i>
+                      <span class="fw-bold small text-dark" data-i18n="role_admin">Yönetici</span>
+                    </div>
+                    <div class="text-secondary" style="font-size: 0.72rem; line-height: 1.35;" data-i18n="user_role_admin_desc">Tam yetki: öğrenci, akademik yapı, yeni yönetici ve tüm raporlar.</div>
+                  </div>
+                </div>
               </div>
-              <div class="col-12 col-sm-6">
-                <label for="user-role" class="form-label small fw-semibold" data-i18n="user_role">Rol</label>
-                <select class="form-select" id="user-role">
-                  <option value="lecturer" data-i18n="role_lecturer">Öğretim Görevlisi</option>
-                  <option value="admin" data-i18n="role_admin">Yönetici</option>
-                </select>
+              <div id="user-admin-role-alert" class="alert alert-primary border-0 bg-primary-subtle text-primary-emphasis small py-2 px-3 rounded-3 mt-2 mb-0 d-none">
+                <i class="bi bi-shield-exclamation me-1"></i>
+                <span data-i18n="user_admin_warning">Bu kullanıcı tam Yönetici (Admin) yetkisine sahip olacak. Sistemde birden fazla yönetici tanımlayabilirsiniz.</span>
               </div>
+            </div>
+
+            <div class="mb-1">
+              <label for="user-dept" class="form-label small fw-semibold" data-i18n="department">Bölüm</label>
+              <select class="form-select" id="user-dept"></select>
             </div>
           </div>
           <div class="modal-footer border-top">
@@ -1096,6 +1198,12 @@
             <li class="nav-item"><button class="nav-link py-1.5" type="button" data-detail-tab="excused" id="detail-tab-btn-excused"></button></li>
           </ul>
 
+          <!-- Admin inline status edit hint -->
+          <div id="detail-admin-edit-banner" class="alert alert-light border small py-2 px-3 rounded-3 mb-2 d-none">
+            <i class="bi bi-pencil-square text-primary me-1"></i>
+            <span data-i18n="detail_admin_edit_hint">Yönetici Düzenleme: Rapor veya mazeret düzeltmesi için öğrencinin durum etiketine tıklayın.</span>
+          </div>
+
           <div class="table-responsive">
             <table class="table table-sm table-hover align-middle mb-0">
               <thead class="table-light">
@@ -1115,7 +1223,13 @@
             <i class="bi bi-file-earmark-excel me-1"></i>
             <span data-i18n="detail_export_btn">Bu Yoklamayı Excel İndir</span>
           </button>
-          <button type="button" class="btn btn-light" data-bs-dismiss="modal" data-i18n="close">Kapat</button>
+          <div class="d-flex gap-2">
+            <button type="button" id="detail-save-changes-btn" class="btn btn-primary fw-semibold d-none">
+              <i class="bi bi-check2-circle me-1"></i>
+              <span data-i18n="detail_save_changes">Değişiklikleri Kaydet</span>
+            </button>
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal" data-i18n="close">Kapat</button>
+          </div>
         </div>
       </div>
     </div>

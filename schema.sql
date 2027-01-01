@@ -565,6 +565,11 @@ begin
   if p_user_id = auth.uid() and v_role <> 'admin' then
     raise exception 'CANNOT_SELF_DEMOTE' using errcode = '22023';
   end if;
+  if v_role <> 'admin' and exists (select 1 from public.profiles where id = p_user_id and role = 'admin') then
+    if (select count(*) from public.profiles where role = 'admin' and id <> p_user_id) = 0 then
+      raise exception 'LAST_ADMIN_REQUIRED' using errcode = '22023';
+    end if;
+  end if;
 
   if v_email <> lower(coalesce(v_current_email, '')) then
     if exists (select 1 from auth.users where lower(email) = v_email and id <> p_user_id) then

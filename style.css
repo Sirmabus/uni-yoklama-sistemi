@@ -443,6 +443,45 @@ html[dir="rtl"] .table thead th {
   background: linear-gradient(90deg, #2563eb, #3b82f6);
 }
 
+/* Interactive Role Selector Cards (User Modal) */
+.role-option-card {
+  border: 1.5px solid var(--app-border);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+  background: #ffffff;
+  cursor: pointer;
+  height: 100%;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.role-option-card:hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
+}
+
+.role-option-card.active {
+  border-color: var(--app-primary);
+  background: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+/* Admin Editable Attendance Status Pill in Detail Modal */
+.editable-status-badge {
+  cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.12s ease;
+  user-select: none;
+}
+
+.editable-status-badge:hover {
+  opacity: 0.88;
+  transform: scale(1.04);
+}
+
+/* Absence Risk Row Highlight */
+.table-row-risk {
+  background-color: #fef2f2 !important;
+}
+
 /* Mobile polish */
 @media (max-width: 576px) {
   .kpi-card .card-body {

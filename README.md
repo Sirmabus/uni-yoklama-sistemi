@@ -1,4 +1,4 @@
-# Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi (v2)
+# Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi (v2.1)
 
 GitHub Pages üzerinde tamamen ücretsiz barındırılabilen, arka uç olarak **Supabase (PostgreSQL + Auth + RLS)** kullanan, mobil öncelikli (**PWA destekli**) ve **Türkçe / İngilizce / Arapça (tam RTL)** çok dilli yoklama takip sistemi.
 
@@ -6,12 +6,18 @@ GitHub Pages üzerinde tamamen ücretsiz barındırılabilen, arka uç olarak **
 
 ## Özellikler
 
-- **Kapalı ve Güvenli Giriş (Supabase Auth + RLS):**
-  - Ana giriş ekranında herkese açık kayıt yoktur; tüm öğretim görevlisi ve yönetici hesapları **yalnızca Admin panelinden** oluşturulur.
-  - Admin'in oluşturduğu kullanıcılar **e-posta doğrulaması gerekmeden** belirlenen şifre ile anında sisteme giriş yapabilir; Admin şifre sıfırlama, rol/e-posta/bölüm güncelleme ve kullanıcı silme işlemlerini doğrudan panelden yapabilir.
+- **Çoklu Yönetici (Multi-Admin) & Kapalı Giriş (Supabase Auth + RLS):**
+  - Ana giriş ekranında herkese açık kayıt yoktur; tüm hesaplar **yalnızca Admin panelinden** oluşturulur.
+  - Admin kullanıcı oluştururken veya düzenlerken görsel rol seçici ile **Öğretim Görevlisi** veya **Yönetici (Admin)** rolünü seçerek **birden fazla yönetici** tanımlayabilir (son yöneticinin yanlışlıkla yetkisinin düşürülmesi veritabanı seviyesinde engellenir).
+  - Oluşturulan hesaplar **e-posta doğrulaması gerekmeden** hemen aktif olur; giriş bilgileri tek tıkla kopyalanıp paylaşılabilir.
 - **Dinamik Akademik Yapı (Bölüm, Sınıf & Şube Yönetimi):**
   - Bölümler, Sınıflar (Örn: `Hazırlık`, `1. Sınıf`..`6. Sınıf`) ve Şubeler (Örn: `A`, `B`, `C`, `D`, `İÖ`) tamamen dinamik olarak eklenebilir, düzenlenebilir ve silinebilir.
   - Bir sınıf veya şube düzenlendiğinde ilişkili tüm öğrenci, atama ve yoklama kayıtları veritabanında (`ON UPDATE CASCADE`) otomatik güncellenir.
+- **Gelişmiş Raporlama, Devamsızlık Özeti & Yönetici Düzeltme:**
+  - **Yoklama Oturumları** görünümü + **Öğrenci Devamsızlık Özeti** görünümü (ayarlanabilir devamsızlık uyarı eşiğiyle riskli öğrencileri kırmızıyla vurgular ve tek tıkla `.xlsx` indirir).
+  - Admin, herhangi bir yoklamanın detay modalında öğrencinin durumuna tıklayarak rapor/mazeret düzeltmesi (**Var → Yok → İzinli**) yapıp kaydedebilir.
+- **Canlı Sistem Güncelleme (PWA):**
+  - GitHub Pages'e yeni sürüm yüklendiğinde mobil/masaüstü kullanıcılara **"Yeni sistem güncellemesi hazır — Şimdi Güncelle"** çubuğu görünür; ayrıca üst menüdeki sürüm butonundan tek tıkla önbellek temizlenip en güncel sürüm yüklenebilir.
 - **Admin Paneli:**
   - Özet KPI kartları, son yoklamalar ve bölümlere göre öğrenci dağılımı.
   - Öğrenci ekleme/düzenleme/silme, Excel şablonu indirme, satır doğrulamalı toplu Excel yükleme (`upsert`) ve filtreli listeyi `.xlsx` dışa aktarma.

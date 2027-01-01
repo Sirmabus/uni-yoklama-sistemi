@@ -50,12 +50,22 @@
     // Açık detay modalı
     detailSession: null,
     detailActiveTab: 'all',
+    detailEditableList: null,
+    detailDirty: false,
+
+    // Rapor görünüm modu ('sessions' | 'absences')
+    activeReportsView: 'sessions',
+
+    // Yeni oluşturulan kullanıcının kopyalanabilir bilgileri
+    lastCreatedCreds: null,
 
     // Onay modalı geri çağrısı
     pendingConfirmCallback: null,
 
-    // PWA kurulum istemi
-    deferredInstallPrompt: null
+    // PWA kurulum & güncelleme istemi
+    deferredInstallPrompt: null,
+    swRegistration: null,
+    waitingWorker: null
   };
 
   const modals = {};
@@ -202,6 +212,7 @@
     if (msg.includes('PASSWORD_TOO_SHORT')) return t('auth_err_password_len');
     if (msg.includes('CANNOT_SELF_DEMOTE')) return t('user_self_demote_err');
     if (msg.includes('CANNOT_DELETE_SELF')) return t('user_err_self_delete');
+    if (msg.includes('LAST_ADMIN_REQUIRED')) return t('user_last_admin_err');
     if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) return t('err_network');
     return t('err_generic', { msg });
   }
@@ -282,12 +293,47 @@
   }
 
   // --------------------------------------------------------------------------
-  // PWA & SERVICE WORKER
+  // PWA, SERVICE WORKER VE CANLI SİSTEM GÜNCELLEME
   // --------------------------------------------------------------------------
+  function showUpdateBanner(worker) {
+    state.waitingWorker = worker || state.waitingWorker;
+    const banner = $('update-available-banner');
+    if (banner) banner.classList.remove('d-none');
+  }
+
   function initPWA() {
+    const verLabel = $('app-version-label');
+    if (verLabel && window.APP_CONFIG && window.APP_CONFIG.APP_VERSION) {
+      verLabel.textContent = `v${window.APP_CONFIG.APP_VERSION}`;
+    }
+
     if ('serviceWorker' in navigator) {
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
+
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker
+          .register('./sw.js')
+          .then((reg) => {
+            state.swRegistration = reg;
+            if (reg.waiting && navigator.serviceWorker.controller) {
+              showUpdateBanner(reg.waiting);
+            }
+            reg.addEventListener('updatefound', () => {
+              const newWorker = reg.installing;
+              if (!newWorker) return;
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  showUpdateBanner(newWorker);
+                }
+              });
+            });
+          })
+          .catch(() => {});
       });
     }
 
@@ -311,6 +357,53 @@
         document.querySelectorAll('.pwa-install-btn').forEach((b) => b.classList.add('d-none'));
       });
     });
+  }
+
+  async function applySystemUpdate(forceCleanReload = false) {
+    if (state.waitingWorker) {
+      state.waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      return;
+    }
+
+    if (forceCleanReload) {
+      showToast(t('system_reloading'), 'info');
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if (state.swRegistration) {
+          await state.swRegistration.update();
+          if (state.swRegistration.waiting) {
+            state.swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+            return;
+          }
+        }
+      } catch {
+        // ignore cache clear errors
+      }
+      setTimeout(() => window.location.reload(), 450);
+    }
+  }
+
+  async function handleManualUpdateCheck() {
+    const btn = $('check-update-btn');
+    setButtonLoading(btn, true, '');
+    try {
+      if (state.swRegistration) {
+        await state.swRegistration.update();
+        if (state.swRegistration.waiting) {
+          showUpdateBanner(state.swRegistration.waiting);
+          state.swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+          return;
+        }
+      }
+      await applySystemUpdate(true);
+    } catch {
+      await applySystemUpdate(true);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -502,6 +595,7 @@
     renderUsersTable();
     renderAssignmentsTable();
     renderReportsTable();
+    renderAbsencesTable();
   }
 
   function switchAdminTab(tabName) {
@@ -1442,7 +1536,62 @@
   // --------------------------------------------------------------------------
   // ADMİN TAB 4: DOĞRUDAN KULLANICI YÖNETİMİ VE DERS GÖREVLENDİRMELERİ
   // --------------------------------------------------------------------------
+  function setUserRoleSelection(role) {
+    const normalized = role === 'admin' ? 'admin' : 'lecturer';
+    $('user-role').value = normalized;
+    document.querySelectorAll('[data-role-choice]').forEach((card) => {
+      card.classList.toggle('active', card.getAttribute('data-role-choice') === normalized);
+    });
+    $('user-admin-role-alert').classList.toggle('d-none', normalized !== 'admin');
+  }
+
+  function renderCreatedCredsBanner() {
+    const banner = $('created-user-creds-banner');
+    if (!state.lastCreatedCreds) {
+      banner.classList.add('d-none');
+      return;
+    }
+    const c = state.lastCreatedCreds;
+    const roleText = c.role === 'admin' ? t('role_admin') : t('role_lecturer');
+    $('created-user-creds-text').textContent = `${c.fullName} (${roleText}) | ${c.email} | ${c.password}`;
+    banner.classList.remove('d-none');
+  }
+
+  async function copyCreatedUserCreds() {
+    if (!state.lastCreatedCreds) return;
+    const c = state.lastCreatedCreds;
+    const roleText = c.role === 'admin' ? t('role_admin') : t('role_lecturer');
+    const url = window.location.origin + window.location.pathname;
+    const text = `${t('app_title')}\n${t('full_name')}: ${c.fullName}\n${t('user_role')}: ${roleText}\n${t('auth_email')}: ${c.email}\n${t('auth_password')}: ${c.password}\nURL: ${url}`;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(t('user_creds_copied'), 'success');
+    } catch {
+      showToast(t('err_network'), 'warning');
+    }
+  }
+
   function renderUsersTable() {
+    const adminsCount = state.profiles.filter((p) => p.role === 'admin').length;
+    const lecturersCount = state.profiles.filter((p) => p.role === 'lecturer').length;
+    $('users-role-summary-badge').textContent = t('users_role_summary', {
+      admins: adminsCount,
+      lecturers: lecturersCount
+    });
+    renderCreatedCredsBanner();
+
     const query = ($('filter-user-search')?.value || '').trim().toLocaleLowerCase(window.I18N.getLocale());
     const roleFilter = $('filter-user-role')?.value || '';
 
@@ -1513,7 +1662,7 @@
       $('user-fullname').value = user.full_name || '';
       $('user-email').value = user.email || '';
       $('user-dept').value = user.department_id || '';
-      $('user-role').value = user.role || 'lecturer';
+      setUserRoleSelection(user.role || 'lecturer');
       pwdInput.value = '';
       pwdInput.required = false;
       pwdInput.type = 'password';
@@ -1523,7 +1672,7 @@
     } else {
       $('user-modal-title').textContent = t('user_modal_add');
       $('user-id').value = '';
-      $('user-role').value = 'lecturer';
+      setUserRoleSelection('lecturer');
       pwdInput.value = '';
       pwdInput.required = true;
       pwdInput.type = 'text';
@@ -1595,6 +1744,7 @@
           showToast(formatSupabaseError(error), 'danger');
           return;
         }
+        state.lastCreatedCreds = { fullName, email, password, role };
         modals.user.hide();
         showToast(t('user_created'), 'success');
       }
@@ -1758,6 +1908,143 @@
     });
   }
 
+  function switchReportsView(view) {
+    state.activeReportsView = view === 'absences' ? 'absences' : 'sessions';
+    const isAbsences = state.activeReportsView === 'absences';
+
+    document.querySelectorAll('[data-reports-view]').forEach((btn) => {
+      const active = btn.getAttribute('data-reports-view') === state.activeReportsView;
+      btn.classList.toggle('btn-primary', active);
+      btn.classList.toggle('btn-outline-primary', !active);
+    });
+
+    $('reports-sessions-pane').classList.toggle('d-none', isAbsences);
+    $('reports-absences-pane').classList.toggle('d-none', !isAbsences);
+    $('export-filtered-reports-btn').classList.toggle('d-none', isAbsences);
+    $('export-absences-btn').classList.toggle('d-none', !isAbsences);
+
+    if (isAbsences) {
+      renderAbsencesTable();
+    } else {
+      renderReportsTable();
+    }
+  }
+
+  function computeStudentAbsenceSummary() {
+    const filteredSessions = getFilteredReports();
+    const byStudent = new Map();
+
+    filteredSessions.forEach((s) => {
+      const details = Array.isArray(s.details) ? s.details : [];
+      details.forEach((d) => {
+        const key = d.student_id || d.student_no;
+        if (!key) return;
+        let rec = byStudent.get(key);
+        if (!rec) {
+          rec = {
+            student_no: d.student_no || '-',
+            full_name: d.full_name || '-',
+            total: 0,
+            present: 0,
+            absent: 0,
+            excused: 0
+          };
+          byStudent.set(key, rec);
+        }
+        rec.total += 1;
+        if (d.status === 'absent') rec.absent += 1;
+        else if (d.status === 'excused') rec.excused += 1;
+        else rec.present += 1;
+      });
+    });
+
+    const rows = Array.from(byStudent.values()).map((r) => ({
+      ...r,
+      rate: r.total > 0 ? Math.round((r.present / r.total) * 100) : 0
+    }));
+
+    rows.sort((a, b) => {
+      if (b.absent !== a.absent) return b.absent - a.absent;
+      if (a.rate !== b.rate) return a.rate - b.rate;
+      return a.full_name.localeCompare(b.full_name, window.I18N.getLocale());
+    });
+    return rows;
+  }
+
+  function renderAbsencesTable() {
+    const rows = computeStudentAbsenceSummary();
+    const threshold = Math.max(1, parseInt($('absence-threshold-input')?.value || '3', 10) || 3);
+    const riskCount = rows.filter((r) => r.absent >= threshold).length;
+
+    $('absence-summary-badge').textContent = t('absence_summary_badge', {
+      total: rows.length,
+      risk: riskCount
+    });
+
+    const tbody = $('absences-table-body');
+    if (rows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="8" class="text-center text-secondary py-5">
+            <i class="bi bi-person-check fs-3 d-block opacity-50 mb-2"></i>
+            ${escapeHtml(t('absence_empty'))}
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = rows
+      .map((r) => {
+        const isRisk = r.absent >= threshold;
+        return `
+          <tr class="${isRisk ? 'table-row-risk' : ''}">
+            <td class="font-mono small fw-semibold text-primary">${escapeHtml(r.student_no)}</td>
+            <td class="fw-semibold text-dark">${escapeHtml(r.full_name)}</td>
+            <td class="small text-secondary">${r.total}</td>
+            <td><span class="badge bg-success-subtle text-success">${r.present}</span></td>
+            <td><span class="badge ${isRisk ? 'bg-danger text-white' : 'bg-danger-subtle text-danger'}">${r.absent}</span></td>
+            <td><span class="badge bg-warning-subtle text-warning-emphasis">${r.excused}</span></td>
+            <td class="fw-bold small ${r.rate < 70 ? 'text-danger' : 'text-dark'}">%${r.rate}</td>
+            <td class="text-end">
+              ${
+                isRisk
+                  ? `<span class="badge bg-danger rounded-pill"><i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeHtml(t('absence_risk_badge'))}</span>`
+                  : `<span class="badge bg-success-subtle text-success rounded-pill">${escapeHtml(t('absence_ok_badge'))}</span>`
+              }
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  function exportAbsencesToExcel() {
+    if (typeof XLSX === 'undefined') return;
+    const rows = computeStudentAbsenceSummary();
+    if (rows.length === 0) {
+      showToast(t('absence_empty'), 'warning');
+      return;
+    }
+    const threshold = Math.max(1, parseInt($('absence-threshold-input')?.value || '3', 10) || 3);
+    const data = rows.map((r) => ({
+      [t('student_no')]: r.student_no,
+      [t('full_name')]: r.full_name,
+      [t('absence_sessions_col')]: r.total,
+      [t('status_present')]: r.present,
+      [t('status_absent')]: r.absent,
+      [t('status_excused')]: r.excused,
+      [t('attendance_rate')]: `${r.rate}%`,
+      [t('status')]: r.absent >= threshold ? t('absence_risk_badge') : t('absence_ok_badge')
+    }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 14 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Absence Summary');
+    XLSX.writeFile(wb, `devamsizlik_ozeti_${toLocalYmd(new Date())}.xlsx`);
+    showToast(t('excel_exported'), 'success');
+  }
+
   function applyQuickDateRange(range) {
     const now = new Date();
     const todayStr = toLocalYmd(now);
@@ -1783,6 +2070,7 @@
       $('report-date-to').value = '';
     }
     renderReportsTable();
+    renderAbsencesTable();
   }
 
   function renderReportsTable() {
@@ -1964,12 +2252,14 @@
   }
 
   // --------------------------------------------------------------------------
-  // YOKLAMA DETAY MODALI (ORTAK: ADMİN & ÖĞRETİM GÖREVLİSİ)
+  // YOKLAMA DETAY MODALI (ORTAK: ADMİN DÜZENLEYEBİLİR & ÖĞRETİM GÖREVLİSİ GÖRÜR)
   // --------------------------------------------------------------------------
   function openSessionDetailModal(session) {
     if (!session) return;
     state.detailSession = session;
     state.detailActiveTab = 'all';
+    state.detailEditableList = (Array.isArray(session.details) ? session.details : []).map((d) => ({ ...d }));
+    state.detailDirty = false;
     renderSessionDetailModal();
     modals.detail.show();
   }
@@ -1978,7 +2268,8 @@
     const s = state.detailSession;
     if (!s) return;
 
-    const details = Array.isArray(s.details) ? s.details : [];
+    const isAdmin = state.profile && state.profile.role === 'admin';
+    const details = state.detailEditableList || (Array.isArray(s.details) ? s.details : []);
     const presentList = details.filter((d) => d.status === 'present');
     const absentList = details.filter((d) => d.status === 'absent');
     const excusedList = details.filter((d) => d.status === 'excused');
@@ -1986,27 +2277,31 @@
     $('detail-course-title').textContent = s.course_name;
     $('detail-meta-subtitle').textContent = `${getDepartmentName(s.department_id)} • ${getGradeLabel(s.grade)} - ${s.section} • ${getProfileName(s.lecturer_id)} • ${window.I18N.formatDateTime(s.created_at)}`;
 
-    $('detail-present-count').textContent = s.present_count ?? presentList.length;
-    $('detail-absent-count').textContent = s.absent_count ?? absentList.length;
-    $('detail-excused-count').textContent = s.excused_count ?? excusedList.length;
+    $('detail-present-count').textContent = presentList.length;
+    $('detail-absent-count').textContent = absentList.length;
+    $('detail-excused-count').textContent = excusedList.length;
 
     $('detail-tab-btn-all').textContent = t('detail_tab_all', { count: details.length });
     $('detail-tab-btn-present').textContent = t('detail_tab_present', { count: presentList.length });
     $('detail-tab-btn-absent').textContent = t('detail_tab_absent', { count: absentList.length });
     $('detail-tab-btn-excused').textContent = t('detail_tab_excused', { count: excusedList.length });
 
+    $('detail-admin-edit-banner').classList.toggle('d-none', !isAdmin);
+    $('detail-save-changes-btn').classList.toggle('d-none', !(isAdmin && state.detailDirty));
+
     document.querySelectorAll('[data-detail-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-detail-tab') === state.detailActiveTab);
     });
 
+    const indexed = details.map((item, origIdx) => ({ item, origIdx }));
     const visibleList =
       state.detailActiveTab === 'present'
-        ? presentList
+        ? indexed.filter((x) => x.item.status === 'present')
         : state.detailActiveTab === 'absent'
-          ? absentList
+          ? indexed.filter((x) => x.item.status === 'absent')
           : state.detailActiveTab === 'excused'
-            ? excusedList
-            : details;
+            ? indexed.filter((x) => x.item.status === 'excused')
+            : indexed;
 
     const tbody = $('detail-students-tbody');
     if (visibleList.length === 0) {
@@ -2015,23 +2310,76 @@
     }
 
     tbody.innerHTML = visibleList
-      .map((item, idx) => {
+      .map(({ item, origIdx }, idx) => {
         const badgeClass =
           item.status === 'absent'
             ? 'bg-danger text-white'
             : item.status === 'excused'
               ? 'bg-warning text-dark'
               : 'bg-success-subtle text-success';
+        const badgeHtml = isAdmin
+          ? `<button type="button" class="badge rounded-pill border-0 editable-status-badge ${badgeClass}" data-cycle-detail-idx="${origIdx}">${escapeHtml(window.I18N.statusLabel(item.status))} <i class="bi bi-arrow-repeat ms-1"></i></button>`
+          : `<span class="badge rounded-pill ${badgeClass}">${escapeHtml(window.I18N.statusLabel(item.status))}</span>`;
         return `
           <tr>
             <td class="text-secondary small">${idx + 1}</td>
             <td class="font-mono small">${escapeHtml(item.student_no)}</td>
             <td class="fw-medium">${escapeHtml(item.full_name)}</td>
-            <td class="text-end"><span class="badge rounded-pill ${badgeClass}">${escapeHtml(window.I18N.statusLabel(item.status))}</span></td>
+            <td class="text-end">${badgeHtml}</td>
           </tr>
         `;
       })
       .join('');
+  }
+
+  function cycleDetailStudentStatus(origIdx) {
+    if (!state.profile || state.profile.role !== 'admin') return;
+    if (!state.detailEditableList || !state.detailEditableList[origIdx]) return;
+    const item = state.detailEditableList[origIdx];
+    item.status = item.status === 'present' ? 'absent' : item.status === 'absent' ? 'excused' : 'present';
+    state.detailDirty = true;
+    renderSessionDetailModal();
+  }
+
+  async function handleSaveDetailChanges() {
+    if (!state.detailSession || !state.detailEditableList || !state.detailDirty) return;
+    const details = state.detailEditableList;
+    const presentCount = details.filter((d) => d.status === 'present').length;
+    const absentCount = details.filter((d) => d.status === 'absent').length;
+    const excusedCount = details.filter((d) => d.status === 'excused').length;
+
+    const btn = $('detail-save-changes-btn');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      const { error } = await state.sb
+        .from('attendance_sessions')
+        .update({
+          present_count: presentCount,
+          absent_count: absentCount,
+          excused_count: excusedCount,
+          details
+        })
+        .eq('id', state.detailSession.id);
+
+      if (error) {
+        showToast(formatSupabaseError(error), 'danger');
+        return;
+      }
+
+      state.detailSession.present_count = presentCount;
+      state.detailSession.absent_count = absentCount;
+      state.detailSession.excused_count = excusedCount;
+      state.detailSession.details = details;
+      state.detailDirty = false;
+
+      showToast(t('detail_changes_saved'), 'success');
+      renderSessionDetailModal();
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -2488,9 +2836,11 @@
       });
     });
 
-    // Giriş ve Çıkış
+    // Giriş, Çıkış ve Sistem Güncelleme
     $('signin-form').addEventListener('submit', handleSignIn);
     $('logout-btn').addEventListener('click', handleLogout);
+    $('check-update-btn').addEventListener('click', handleManualUpdateCheck);
+    $('apply-update-now-btn').addEventListener('click', () => applySystemUpdate(true));
 
     // Onay Modalı
     $('confirm-modal-ok-btn').addEventListener('click', async () => {
@@ -2636,6 +2986,23 @@
 
     // Kullanıcılar & Görevlendirmeler
     $('add-user-btn').addEventListener('click', () => openUserModal(null));
+    $('copy-created-creds-btn').addEventListener('click', copyCreatedUserCreds);
+    $('dismiss-created-creds-btn').addEventListener('click', () => {
+      state.lastCreatedCreds = null;
+      renderCreatedCredsBanner();
+    });
+    $('user-role-cards').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-role-choice]');
+      if (card) setUserRoleSelection(card.getAttribute('data-role-choice'));
+    });
+    $('user-role-cards').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('[data-role-choice]');
+      if (card) {
+        e.preventDefault();
+        setUserRoleSelection(card.getAttribute('data-role-choice'));
+      }
+    });
     $('generate-user-pwd-btn').addEventListener('click', () => {
       const input = $('user-password');
       input.value = generateReadablePassword(10);
@@ -2672,7 +3039,13 @@
       if (delBtn) requestDeleteAssignment(delBtn.getAttribute('data-delete-assign'));
     });
 
-    // Raporlar
+    // Raporlar ve Devamsızlık Özeti
+    document.querySelectorAll('[data-reports-view]').forEach((btn) => {
+      btn.addEventListener('click', () => switchReportsView(btn.getAttribute('data-reports-view')));
+    });
+    $('absence-threshold-input').addEventListener('input', renderAbsencesTable);
+    $('export-absences-btn').addEventListener('click', exportAbsencesToExcel);
+
     document.querySelectorAll('.quick-date-btn').forEach((btn) => {
       btn.addEventListener('click', () => applyQuickDateRange(btn.getAttribute('data-range')));
     });
@@ -2683,6 +3056,7 @@
           document.querySelectorAll('.quick-date-btn').forEach((b) => b.classList.remove('active'));
         }
         renderReportsTable();
+        renderAbsencesTable();
       });
     });
 
@@ -2720,8 +3094,24 @@
         renderSessionDetailModal();
       });
     });
+    $('detail-students-tbody').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cycle-detail-idx]');
+      if (!btn) return;
+      const idx = parseInt(btn.getAttribute('data-cycle-detail-idx'), 10);
+      if (!Number.isNaN(idx)) cycleDetailStudentStatus(idx);
+    });
+    $('detail-save-changes-btn').addEventListener('click', handleSaveDetailChanges);
     $('detail-export-excel-btn').addEventListener('click', () => {
-      if (state.detailSession) exportSingleSessionToExcel(state.detailSession);
+      if (state.detailSession) {
+        const exportObj = {
+          ...state.detailSession,
+          details: state.detailEditableList || state.detailSession.details,
+          present_count: (state.detailEditableList || []).filter((d) => d.status === 'present').length,
+          absent_count: (state.detailEditableList || []).filter((d) => d.status === 'absent').length,
+          excused_count: (state.detailEditableList || []).filter((d) => d.status === 'excused').length
+        };
+        exportSingleSessionToExcel(exportObj);
+      }
     });
 
     // Öğretim Görevlisi Paneli
