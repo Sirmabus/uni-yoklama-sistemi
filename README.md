@@ -1,4 +1,6 @@
-# Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi (v2.1)
+# Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi (v3.0)
+
+*Created by **Muhammed YILMAZ***
 
 GitHub Pages üzerinde tamamen ücretsiz barındırılabilen, arka uç olarak **Supabase (PostgreSQL + Auth + RLS)** kullanan, mobil öncelikli (**PWA destekli**) ve **Türkçe / İngilizce / Arapça (tam RTL)** çok dilli yoklama takip sistemi.
 
@@ -6,18 +8,17 @@ GitHub Pages üzerinde tamamen ücretsiz barındırılabilen, arka uç olarak **
 
 ## Özellikler
 
-- **Çoklu Yönetici (Multi-Admin) & Kapalı Giriş (Supabase Auth + RLS):**
-  - Ana giriş ekranında herkese açık kayıt yoktur; tüm hesaplar **yalnızca Admin panelinden** oluşturulur.
-  - Admin kullanıcı oluştururken veya düzenlerken görsel rol seçici ile **Öğretim Görevlisi** veya **Yönetici (Admin)** rolünü seçerek **birden fazla yönetici** tanımlayabilir (son yöneticinin yanlışlıkla yetkisinin düşürülmesi veritabanı seviyesinde engellenir).
-  - Oluşturulan hesaplar **e-posta doğrulaması gerekmeden** hemen aktif olur; giriş bilgileri tek tıkla kopyalanıp paylaşılabilir.
-- **Dinamik Akademik Yapı (Bölüm, Sınıf & Şube Yönetimi):**
-  - Bölümler, Sınıflar (Örn: `Hazırlık`, `1. Sınıf`..`6. Sınıf`) ve Şubeler (Örn: `A`, `B`, `C`, `D`, `İÖ`) tamamen dinamik olarak eklenebilir, düzenlenebilir ve silinebilir.
-  - Bir sınıf veya şube düzenlendiğinde ilişkili tüm öğrenci, atama ve yoklama kayıtları veritabanında (`ON UPDATE CASCADE`) otomatik güncellenir.
-- **Gelişmiş Raporlama, Devamsızlık Özeti & Yönetici Düzeltme:**
-  - **Yoklama Oturumları** görünümü + **Öğrenci Devamsızlık Özeti** görünümü (ayarlanabilir devamsızlık uyarı eşiğiyle riskli öğrencileri kırmızıyla vurgular ve tek tıkla `.xlsx` indirir).
-  - Admin, herhangi bir yoklamanın detay modalında öğrencinin durumuna tıklayarak rapor/mazeret düzeltmesi (**Var → Yok → İzinli**) yapıp kaydedebilir.
-- **Canlı Sistem Güncelleme (PWA):**
-  - GitHub Pages'e yeni sürüm yüklendiğinde mobil/masaüstü kullanıcılara **"Yeni sistem güncellemesi hazır — Şimdi Güncelle"** çubuğu görünür; ayrıca üst menüdeki sürüm butonundan tek tıkla önbellek temizlenip en güncel sürüm yüklenebilir.
+- **Kullanıcı Adı (`username`) ile Giriş & Çoklu Yönetici (Multi-Admin):**
+  - E-posta zorunluluğu olmadan doğrudan **Kullanıcı Adı + Şifre** ile güvenli giriş (`resolve_login_email` ile mevcut eski e-posta hesapları da geriye dönük çalışır).
+  - Admin panelinden istenen kullanıcı adı, şifre, bölüm ve rol (**Öğretim Görevlisi** veya **Yönetici**) belirlenerek anında aktif hesap açılır; giriş bilgileri tek tıkla kopyalanabilir.
+- **Admin Duyuru & Mesajlaşma Sistemi:**
+  - Admin istediği zaman **Tüm Öğretim Görevlilerine**, **belirli bir Bölüme** veya **tek bir Öğretim Görevlisine özel mesaj** olarak duyuru yayınlayabilir (Bilgi / Önemli / Acil öncelik + Üstte Sabitleme).
+  - Öğretim görevlileri panelinde okunmamış duyuru sayacı, üst öne çıkan bildirim kartı ve **"Okundu İşaretle"** takibi bulunur; Admin her duyuruyu kaç kişinin okuduğunu görebilir.
+- **Ders Notu & Gelişmiş Raporlama:**
+  - Öğretim görevlileri yoklama gönderirken isteğe bağlı ders konusu/notu ekleyebilir; bu notlar Admin raporlarında, detay modalında ve Excel çıktılarında görünür.
+  - **Yoklama Oturumları** + **Öğrenci Devamsızlık Özeti** (risk eşiği vurgulu) + Admin detay modalında **Var → Yok → İzinli** mazeret düzeltme + tek tıkla `.xlsx` indirme.
+- **Dinamik Akademik Yapı:** Bölüm, Sınıf ve Şube ekleme/düzenleme/silme (`ON UPDATE CASCADE`).
+- **Canlı Sistem Güncelleme (PWA):** Yeni sürüm algılandığında otomatik güncelleme çubuğu ve üst menüden tek tıkla önbellek yenileme.
 - **Admin Paneli:**
   - Özet KPI kartları, son yoklamalar ve bölümlere göre öğrenci dağılımı.
   - Öğrenci ekleme/düzenleme/silme, Excel şablonu indirme, satır doğrulamalı toplu Excel yükleme (`upsert`) ve filtreli listeyi `.xlsx` dışa aktarma.

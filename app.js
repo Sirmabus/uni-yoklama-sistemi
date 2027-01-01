@@ -26,6 +26,8 @@
     students: [],
     assignments: [],
     sessions: [],
+    announcements: [],
+    announcementReads: [],
 
     // Öğrenci tablosu sayfalama
     studentsPage: 1,
@@ -41,6 +43,8 @@
     lecturerAssignments: [],
     lecturerClassCounts: new Map(),
     lecturerSessions: [],
+    lecturerAnnouncements: [],
+    lecturerReadSet: new Set(),
     activeAssignment: null,
     takingStudents: [],
     attendanceMap: new Map(),
@@ -208,7 +212,8 @@
     const msg = error.message || '';
     if (msg.includes('Invalid login credentials')) return t('auth_err_invalid');
     if (msg.includes('Email not confirmed')) return t('auth_err_unconfirmed');
-    if (msg.includes('EMAIL_EXISTS')) return t('user_err_email_exists');
+    if (msg.includes('USERNAME_EXISTS')) return t('user_err_username_exists');
+    if (msg.includes('INVALID_USERNAME')) return t('user_err_invalid_username');
     if (msg.includes('PASSWORD_TOO_SHORT')) return t('auth_err_password_len');
     if (msg.includes('CANNOT_SELF_DEMOTE')) return t('user_self_demote_err');
     if (msg.includes('CANNOT_DELETE_SELF')) return t('user_err_self_delete');
@@ -262,7 +267,7 @@
     const sectionOpts = state.sections.map((s) => ({ value: s.name, label: getSectionLabel(s.name) }));
     const lecturerOpts = state.profiles.map((p) => ({
       value: p.id,
-      label: `${p.full_name}${p.role === 'admin' ? ` (${t('role_admin')})` : ''}${p.email ? ` — ${p.email}` : ''}`
+      label: `${p.full_name}${p.role === 'admin' ? ` (${t('role_admin')})` : ''}${p.username ? ` (@${p.username})` : ''}`
     }));
 
     // Öğrenci Filtreleri
@@ -277,6 +282,10 @@
 
     // Kullanıcı Ekle/Düzenle Modalı
     populateSelect($('user-dept'), deptOpts, t('none'));
+
+    // Duyuru / Mesaj Hedefleri
+    populateSelect($('ann-target-dept'), deptOpts, t('select_department'));
+    populateSelect($('ann-target-user'), lecturerOpts, t('select_lecturer'));
 
     // Atama Formu ve Filtresi
     populateSelect($('assign-lecturer'), lecturerOpts, t('select_lecturer'));
@@ -302,10 +311,11 @@
   }
 
   function initPWA() {
+    const verText = window.APP_CONFIG && window.APP_CONFIG.APP_VERSION ? `v${window.APP_CONFIG.APP_VERSION}` : 'v3.0.0';
     const verLabel = $('app-version-label');
-    if (verLabel && window.APP_CONFIG && window.APP_CONFIG.APP_VERSION) {
-      verLabel.textContent = `v${window.APP_CONFIG.APP_VERSION}`;
-    }
+    if (verLabel) verLabel.textContent = verText;
+    const footerVerLabel = $('footer-version-label');
+    if (footerVerLabel) footerVerLabel.textContent = verText;
 
     if ('serviceWorker' in navigator) {
       let refreshing = false;
@@ -430,9 +440,9 @@
       return;
     }
 
-    const email = $('signin-email').value.trim();
+    const identifier = $('signin-username').value.trim().toLowerCase();
     const password = $('signin-password').value;
-    if (!email || !password) {
+    if (!identifier || !password) {
       showAuthAlert(t('err_required'));
       return;
     }
@@ -440,7 +450,15 @@
     const btn = $('signin-submit-btn');
     setButtonLoading(btn, true, t('loading'));
     try {
-      const { data, error } = await state.sb.auth.signInWithPassword({ email, password });
+      let loginEmail = identifier.includes('@') ? identifier : `${identifier}@uni.local`;
+      try {
+        const { data: resolved } = await state.sb.rpc('resolve_login_email', { p_identifier: identifier });
+        if (resolved) loginEmail = resolved;
+      } catch {
+        // v2'den henüz güncellenmemişse doğrudan fallback ile dene
+      }
+
+      const { data, error } = await state.sb.auth.signInWithPassword({ email: loginEmail, password });
       if (error) {
         showAuthAlert(formatSupabaseError(error));
         return;
@@ -485,7 +503,8 @@
 
   function updateNavbarIdentity() {
     if (!state.profile) return;
-    $('nav-user-name').textContent = state.profile.full_name || state.user?.email || '';
+    const uname = state.profile.username ? ` (@${state.profile.username})` : '';
+    $('nav-user-name').textContent = `${state.profile.full_name || ''}${uname}`;
     const badge = $('nav-role-badge');
     const isAdmin = state.profile.role === 'admin';
     badge.textContent = isAdmin ? t('role_admin') : t('role_lecturer');
@@ -499,7 +518,7 @@
     try {
       const { data: profile, error } = await state.sb
         .from('profiles')
-        .select('id, email, full_name, role, department_id')
+        .select('id, username, email, full_name, role, department_id')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -545,11 +564,11 @@
   // ADMİN PANELİ: VERİ YÜKLEME VE SEKMELER
   // --------------------------------------------------------------------------
   async function loadAdminData() {
-    const [deptRes, gradeRes, secRes, profRes, students, assignRes, sessions] = await Promise.all([
+    const [deptRes, gradeRes, secRes, profRes, students, assignRes, sessions, annRes, readsRes] = await Promise.all([
       state.sb.from('departments').select('id, name, created_at').order('name', { ascending: true }),
       state.sb.from('grades').select('id, code, name, sort_order, created_at').order('sort_order', { ascending: true }).order('code', { ascending: true }),
       state.sb.from('sections').select('id, name, sort_order, created_at').order('sort_order', { ascending: true }).order('name', { ascending: true }),
-      state.sb.from('profiles').select('id, email, full_name, role, department_id, created_at').order('full_name', { ascending: true }),
+      state.sb.from('profiles').select('id, username, email, full_name, role, department_id, created_at').order('full_name', { ascending: true }),
       fetchAllRows(() =>
         state.sb
           .from('students')
@@ -563,9 +582,17 @@
       fetchAllRows(() =>
         state.sb
           .from('attendance_sessions')
-          .select('id, created_at, lecturer_id, department_id, grade, section, course_name, present_count, absent_count, excused_count, details')
+          .select('id, created_at, lecturer_id, department_id, grade, section, course_name, present_count, absent_count, excused_count, notes, details')
           .order('created_at', { ascending: false })
-      )
+      ),
+      state.sb
+        .from('announcements')
+        .select('id, title, message, priority, target_type, target_department_id, target_user_id, is_pinned, created_by, created_at')
+        .order('is_pinned', { ascending: false })
+        .order('created_at', { ascending: false }),
+      state.sb
+        .from('announcement_reads')
+        .select('announcement_id, user_id, read_at')
     ]);
 
     if (deptRes.error) throw deptRes.error;
@@ -573,6 +600,8 @@
     if (secRes.error) throw secRes.error;
     if (profRes.error) throw profRes.error;
     if (assignRes.error) throw assignRes.error;
+    if (annRes.error) throw annRes.error;
+    if (readsRes.error) throw readsRes.error;
 
     state.departments = deptRes.data || [];
     state.grades = gradeRes.data || [];
@@ -581,6 +610,8 @@
     state.students = students || [];
     state.assignments = assignRes.data || [];
     state.sessions = sessions || [];
+    state.announcements = annRes.data || [];
+    state.announcementReads = readsRes.data || [];
 
     populateAllAcademicDropdowns();
     renderAdminAll();
@@ -594,6 +625,7 @@
     renderSectionsList();
     renderUsersTable();
     renderAssignmentsTable();
+    renderAdminAnnouncements();
     renderReportsTable();
     renderAbsencesTable();
   }
@@ -1553,7 +1585,7 @@
     }
     const c = state.lastCreatedCreds;
     const roleText = c.role === 'admin' ? t('role_admin') : t('role_lecturer');
-    $('created-user-creds-text').textContent = `${c.fullName} (${roleText}) | ${c.email} | ${c.password}`;
+    $('created-user-creds-text').textContent = `${c.fullName} (${roleText}) | @${c.username} | ${c.password}`;
     banner.classList.remove('d-none');
   }
 
@@ -1562,7 +1594,7 @@
     const c = state.lastCreatedCreds;
     const roleText = c.role === 'admin' ? t('role_admin') : t('role_lecturer');
     const url = window.location.origin + window.location.pathname;
-    const text = `${t('app_title')}\n${t('full_name')}: ${c.fullName}\n${t('user_role')}: ${roleText}\n${t('auth_email')}: ${c.email}\n${t('auth_password')}: ${c.password}\nURL: ${url}`;
+    const text = `${t('app_title')}\n${t('full_name')}: ${c.fullName}\n${t('user_role')}: ${roleText}\n${t('auth_username')}: ${c.username}\n${t('auth_password')}: ${c.password}\nURL: ${url}`;
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1603,7 +1635,7 @@
     const filtered = state.profiles.filter((u) => {
       if (roleFilter && u.role !== roleFilter) return false;
       if (query) {
-        const hay = `${u.full_name || ''} ${u.email || ''}`.toLocaleLowerCase(window.I18N.getLocale());
+        const hay = `${u.full_name || ''} ${u.username || ''}`.toLocaleLowerCase(window.I18N.getLocale());
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -1626,7 +1658,7 @@
               <div class="fw-semibold text-dark">${escapeHtml(u.full_name)}</div>
               <small class="text-secondary">${escapeHtml(t('user_assigned_count', { count: courseCount }))}</small>
             </td>
-            <td class="text-secondary small">${escapeHtml(u.email || '-')}</td>
+            <td class="font-mono small fw-semibold text-primary">@${escapeHtml(u.username || '-')}</td>
             <td>${u.department_id ? escapeHtml(getDepartmentName(u.department_id)) : '<span class="text-muted">-</span>'}</td>
             <td>
               <span class="badge rounded-pill ${isAdmin ? 'bg-primary-subtle text-primary' : 'bg-success-subtle text-success'}">
@@ -1634,6 +1666,9 @@
               </span>
             </td>
             <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-sm btn-outline-info me-1" data-message-user="${u.id}" title="${escapeHtml(t('user_send_message'))}">
+                <i class="bi bi-chat-dots"></i>
+              </button>
               <button type="button" class="btn btn-sm btn-outline-success me-1" data-quick-assign-user="${u.id}" title="${escapeHtml(t('user_quick_assign'))}">
                 <i class="bi bi-journal-plus"></i>
                 <span class="d-none d-xl-inline ms-1">${escapeHtml(t('user_quick_assign'))}</span>
@@ -1660,7 +1695,7 @@
       $('user-modal-title').textContent = t('user_modal_edit');
       $('user-id').value = user.id;
       $('user-fullname').value = user.full_name || '';
-      $('user-email').value = user.email || '';
+      $('user-username').value = user.username || '';
       $('user-dept').value = user.department_id || '';
       setUserRoleSelection(user.role || 'lecturer');
       pwdInput.value = '';
@@ -1688,13 +1723,17 @@
     e.preventDefault();
     const id = $('user-id').value;
     const fullName = $('user-fullname').value.trim();
-    const email = $('user-email').value.trim();
+    const username = $('user-username').value.trim().toLowerCase();
     const password = $('user-password').value;
     const deptId = $('user-dept').value || null;
     const role = $('user-role').value;
 
-    if (!fullName || !email) {
+    if (!fullName || !username) {
       showToast(t('err_required'), 'warning');
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,}$/.test(username)) {
+      showToast(t('user_err_invalid_username'), 'warning');
       return;
     }
     if (!id && password.length < 6) {
@@ -1717,7 +1756,7 @@
         const { error } = await state.sb.rpc('admin_update_user', {
           p_user_id: id,
           p_full_name: fullName,
-          p_email: email,
+          p_username: username,
           p_password: password.trim() ? password : null,
           p_role: role,
           p_department_id: deptId
@@ -1728,13 +1767,14 @@
         }
         if (id === state.user.id) {
           state.profile.full_name = fullName;
+          state.profile.username = username;
           updateNavbarIdentity();
         }
         modals.user.hide();
         showToast(t('user_updated'), 'success');
       } else {
         const { error } = await state.sb.rpc('admin_create_user', {
-          p_email: email,
+          p_username: username,
           p_password: password,
           p_full_name: fullName,
           p_role: role,
@@ -1744,7 +1784,7 @@
           showToast(formatSupabaseError(error), 'danger');
           return;
         }
-        state.lastCreatedCreds = { fullName, email, password, role };
+        state.lastCreatedCreds = { fullName, username, password, role };
         modals.user.hide();
         showToast(t('user_created'), 'success');
       }
@@ -1764,7 +1804,7 @@
       showToast(t('user_err_self_delete'), 'warning');
       return;
     }
-    openConfirmModal(t('user_delete_confirm', { name: u.full_name, email: u.email || '-' }), async () => {
+    openConfirmModal(t('user_delete_confirm', { name: u.full_name, username: u.username || '-' }), async () => {
       const { error } = await state.sb.rpc('admin_delete_user', { p_user_id: u.id });
       if (error) {
         showToast(formatSupabaseError(error), 'danger');
@@ -1883,7 +1923,198 @@
   }
 
   // --------------------------------------------------------------------------
-  // ADMİN TAB 5: YOKLAMA RAPORLARI & EXCEL ÇIKTISI
+  // ADMİN TAB 5: DUYURU VE MESAJ SİSTEMİ
+  // --------------------------------------------------------------------------
+  function getPriorityBadge(priority) {
+    if (priority === 'urgent') {
+      return `<span class="badge bg-danger rounded-pill"><i class="bi bi-exclamation-octagon-fill me-1"></i>${escapeHtml(t('ann_priority_urgent'))}</span>`;
+    }
+    if (priority === 'important') {
+      return `<span class="badge bg-warning text-dark rounded-pill"><i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeHtml(t('ann_priority_important'))}</span>`;
+    }
+    return `<span class="badge bg-primary-subtle text-primary rounded-pill"><i class="bi bi-info-circle-fill me-1"></i>${escapeHtml(t('ann_priority_info'))}</span>`;
+  }
+
+  function getTargetBadge(ann) {
+    if (ann.target_type === 'department') {
+      return `<span class="badge bg-light text-dark border"><i class="bi bi-building me-1"></i>${escapeHtml(getDepartmentName(ann.target_department_id))}</span>`;
+    }
+    if (ann.target_type === 'user') {
+      return `<span class="badge bg-info-subtle text-info-emphasis"><i class="bi bi-envelope-paper me-1"></i>${escapeHtml(t('ann_direct_badge'))}: ${escapeHtml(getProfileName(ann.target_user_id))}</span>`;
+    }
+    return `<span class="badge bg-light text-dark border"><i class="bi bi-people me-1"></i>${escapeHtml(t('ann_target_all'))}</span>`;
+  }
+
+  function syncAnnouncementTargetFields() {
+    const type = $('ann-target-type').value;
+    $('ann-target-dept-wrap').classList.toggle('d-none', type !== 'department');
+    $('ann-target-user-wrap').classList.toggle('d-none', type !== 'user');
+    $('ann-target-dept').required = type === 'department';
+    $('ann-target-user').required = type === 'user';
+  }
+
+  function openAnnouncementModal(ann = null, presetUserId = null) {
+    $('announcement-form').reset();
+    if (ann) {
+      $('ann-modal-title').textContent = t('ann_modal_edit');
+      $('ann-id').value = ann.id;
+      $('ann-title').value = ann.title || '';
+      $('ann-message').value = ann.message || '';
+      $('ann-target-type').value = ann.target_type || 'all';
+      $('ann-target-dept').value = ann.target_department_id || '';
+      $('ann-target-user').value = ann.target_user_id || '';
+      $('ann-priority').value = ann.priority || 'info';
+      $('ann-pinned').checked = Boolean(ann.is_pinned);
+    } else {
+      $('ann-modal-title').textContent = t('ann_modal_add');
+      $('ann-id').value = '';
+      $('ann-priority').value = 'info';
+      $('ann-pinned').checked = false;
+      if (presetUserId) {
+        $('ann-target-type').value = 'user';
+        $('ann-target-user').value = presetUserId;
+      } else {
+        $('ann-target-type').value = 'all';
+      }
+    }
+    syncAnnouncementTargetFields();
+    modals.announcement.show();
+  }
+
+  async function handleSaveAnnouncement(e) {
+    e.preventDefault();
+    const id = $('ann-id').value;
+    const title = $('ann-title').value.trim();
+    const message = $('ann-message').value.trim();
+    const targetType = $('ann-target-type').value;
+    const targetDeptId = targetType === 'department' ? $('ann-target-dept').value || null : null;
+    const targetUserId = targetType === 'user' ? $('ann-target-user').value || null : null;
+    const priority = $('ann-priority').value;
+    const isPinned = $('ann-pinned').checked;
+
+    if (!title || !message) {
+      showToast(t('err_required'), 'warning');
+      return;
+    }
+    if (targetType === 'department' && !targetDeptId) {
+      showToast(t('err_required'), 'warning');
+      return;
+    }
+    if (targetType === 'user' && !targetUserId) {
+      showToast(t('err_required'), 'warning');
+      return;
+    }
+
+    const payload = {
+      title,
+      message,
+      priority,
+      target_type: targetType,
+      target_department_id: targetDeptId,
+      target_user_id: targetUserId,
+      is_pinned: isPinned
+    };
+
+    const btn = $('ann-save-btn');
+    setButtonLoading(btn, true, t('saving'));
+    try {
+      let res;
+      if (id) {
+        res = await state.sb.from('announcements').update(payload).eq('id', id);
+      } else {
+        res = await state.sb.from('announcements').insert({ ...payload, created_by: state.user.id });
+      }
+      if (res.error) {
+        showToast(formatSupabaseError(res.error), 'danger');
+        return;
+      }
+
+      modals.announcement.hide();
+      showToast(id ? t('ann_updated') : t('ann_saved'), 'success');
+      await loadAdminData();
+    } catch (err) {
+      showToast(formatSupabaseError(err), 'danger');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  function requestDeleteAnnouncement(annId) {
+    const ann = state.announcements.find((a) => a.id === annId);
+    if (!ann) return;
+    openConfirmModal(t('ann_delete_confirm', { title: ann.title }), async () => {
+      const { error } = await state.sb.from('announcements').delete().eq('id', ann.id);
+      if (error) {
+        showToast(formatSupabaseError(error), 'danger');
+        return;
+      }
+      showToast(t('ann_deleted'), 'success');
+      await loadAdminData();
+    });
+  }
+
+  function renderAdminAnnouncements() {
+    $('admin-ann-count-badge').textContent = state.announcements.length;
+    const container = $('admin-announcements-list');
+    if (state.announcements.length === 0) {
+      container.innerHTML = `
+        <div class="card surface-card border-0">
+          <div class="empty-state">
+            <i class="bi bi-megaphone"></i>
+            <div class="small">${escapeHtml(t('ann_empty'))}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const readsByAnn = new Map();
+    state.announcementReads.forEach((r) => {
+      const arr = readsByAnn.get(r.announcement_id) || [];
+      arr.push(r.user_id);
+      readsByAnn.set(r.announcement_id, arr);
+    });
+
+    container.innerHTML = state.announcements
+      .map((a) => {
+        const readers = readsByAnn.get(a.id) || [];
+        const readerNames = readers.map((uid) => getProfileName(uid)).join(', ');
+        return `
+          <div class="announcement-card priority-${escapeHtml(a.priority || 'info')}">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-1.5">
+                ${a.is_pinned ? `<span class="badge bg-dark rounded-pill me-1"><i class="bi bi-pin-angle-fill me-1"></i>${escapeHtml(t('ann_pinned_badge'))}</span>` : ''}
+                ${getPriorityBadge(a.priority)}
+                ${getTargetBadge(a)}
+              </div>
+              <div class="d-flex align-items-center gap-1">
+                <button type="button" class="btn btn-sm btn-outline-primary" data-edit-ann="${a.id}" title="${escapeHtml(t('edit'))}">
+                  <i class="bi bi-pencil"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-delete-ann="${a.id}" title="${escapeHtml(t('delete'))}">
+                  <i class="bi bi-trash"></i>
+                </button>
+              </div>
+            </div>
+            <h3 class="h6 fw-bold text-dark mb-1">${escapeHtml(a.title)}</h3>
+            <div class="small text-secondary announcement-body mb-2">${escapeHtml(a.message)}</div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top small text-muted">
+              <div>
+                <i class="bi bi-person me-1"></i>${escapeHtml(getProfileName(a.created_by))} •
+                <i class="bi bi-clock ms-1 me-1"></i>${escapeHtml(window.I18N.formatDateTime(a.created_at))}
+              </div>
+              <span class="badge bg-success-subtle text-success rounded-pill" title="${escapeHtml(readerNames)}">
+                <i class="bi bi-check2-all me-1"></i>${escapeHtml(t('ann_read_count', { count: readers.length }))}
+              </span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMİN TAB 6: YOKLAMA RAPORLARI & EXCEL ÇIKTISI
   // --------------------------------------------------------------------------
   function getFilteredReports() {
     const fromVal = $('report-date-from')?.value || '';
@@ -2112,7 +2343,10 @@
         return `
           <tr>
             <td class="text-nowrap small">${escapeHtml(window.I18N.formatDateTime(s.created_at))}</td>
-            <td class="fw-bold text-dark">${escapeHtml(s.course_name)}</td>
+            <td>
+              <div class="fw-bold text-dark">${escapeHtml(s.course_name)}</div>
+              ${s.notes ? `<small class="text-secondary d-block text-truncate" style="max-width:240px;"><i class="bi bi-sticky me-1"></i>${escapeHtml(s.notes)}</small>` : ''}
+            </td>
             <td>
               <div class="small fw-semibold">${escapeHtml(getDepartmentName(s.department_id))}</div>
               <small class="text-secondary">${escapeHtml(getGradeLabel(s.grade))} - ${escapeHtml(s.section)}</small>
@@ -2184,14 +2418,15 @@
         [t('status_absent')]: absent,
         [t('status_excused')]: excused,
         [t('total_students_count')]: total,
-        [t('attendance_rate')]: `${rate}%`
+        [t('attendance_rate')]: `${rate}%`,
+        [t('session_note_prefix')]: s.notes || ''
       };
     });
 
     const ws = XLSX.utils.json_to_sheet(summaryRows);
     ws['!cols'] = [
       { wch: 20 }, { wch: 26 }, { wch: 20 }, { wch: 12 }, { wch: 10 },
-      { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }
+      { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 28 }
     ];
 
     const wb = XLSX.utils.book_new();
@@ -2217,6 +2452,7 @@
       [t('lecturer'), getProfileName(session.lecturer_id)],
       [t('date_time'), window.I18N.formatDateTime(session.created_at)],
       [t('attendance_rate'), `${present} / ${total} (${rate}%) | ${t('status_absent')}: ${absent} | ${t('status_excused')}: ${excused}`],
+      ...(session.notes ? [[t('session_note_prefix'), session.notes]] : []),
       [],
       ['#', t('student_no'), t('full_name'), t('status')]
     ];
@@ -2285,6 +2521,15 @@
     $('detail-tab-btn-present').textContent = t('detail_tab_present', { count: presentList.length });
     $('detail-tab-btn-absent').textContent = t('detail_tab_absent', { count: absentList.length });
     $('detail-tab-btn-excused').textContent = t('detail_tab_excused', { count: excusedList.length });
+
+    const notesBox = $('detail-notes-box');
+    if (s.notes) {
+      notesBox.classList.remove('d-none');
+      notesBox.innerHTML = `<i class="bi bi-sticky-fill text-primary me-1"></i><strong>${escapeHtml(t('session_note_prefix'))}:</strong> ${escapeHtml(s.notes)}`;
+    } else {
+      notesBox.classList.add('d-none');
+      notesBox.textContent = '';
+    }
 
     $('detail-admin-edit-banner').classList.toggle('d-none', !isAdmin);
     $('detail-save-changes-btn').classList.toggle('d-none', !(isAdmin && state.detailDirty));
@@ -2386,7 +2631,7 @@
   // ÖĞRETİM GÖREVLİSİ PANELİ (MOBİL ÖNCELİKLİ)
   // --------------------------------------------------------------------------
   async function loadLecturerData() {
-    const [deptRes, gradeRes, secRes, assignRes, stuRes, sessRes] = await Promise.all([
+    const [deptRes, gradeRes, secRes, assignRes, stuRes, sessRes, annRes, readsRes] = await Promise.all([
       state.sb.from('departments').select('id, name').order('name', { ascending: true }),
       state.sb.from('grades').select('id, code, name, sort_order').order('sort_order', { ascending: true }),
       state.sb.from('sections').select('id, name, sort_order').order('sort_order', { ascending: true }),
@@ -2398,10 +2643,19 @@
       fetchAllRows(() => state.sb.from('students').select('id, department_id, grade, section')),
       state.sb
         .from('attendance_sessions')
-        .select('id, created_at, lecturer_id, department_id, grade, section, course_name, present_count, absent_count, excused_count, details')
+        .select('id, created_at, lecturer_id, department_id, grade, section, course_name, present_count, absent_count, excused_count, notes, details')
         .eq('lecturer_id', state.user.id)
         .order('created_at', { ascending: false })
-        .limit(100)
+        .limit(100),
+      state.sb
+        .from('announcements')
+        .select('id, title, message, priority, target_type, target_department_id, target_user_id, is_pinned, created_by, created_at')
+        .order('is_pinned', { ascending: false })
+        .order('created_at', { ascending: false }),
+      state.sb
+        .from('announcement_reads')
+        .select('announcement_id')
+        .eq('user_id', state.user.id)
     ]);
 
     if (deptRes.error) throw deptRes.error;
@@ -2409,12 +2663,16 @@
     if (secRes.error) throw secRes.error;
     if (assignRes.error) throw assignRes.error;
     if (sessRes.error) throw sessRes.error;
+    if (annRes.error) throw annRes.error;
+    if (readsRes.error) throw readsRes.error;
 
     state.departments = deptRes.data || [];
     state.grades = gradeRes.data || [];
     state.sections = secRes.data || [];
     state.lecturerAssignments = assignRes.data || [];
     state.lecturerSessions = sessRes.data || [];
+    state.lecturerAnnouncements = annRes.data || [];
+    state.lecturerReadSet = new Set((readsRes.data || []).map((r) => r.announcement_id));
 
     state.lecturerClassCounts = new Map();
     (stuRes || []).forEach((st) => {
@@ -2424,6 +2682,98 @@
 
     renderLecturerAssignments();
     renderLecturerHistory();
+    renderLecturerAnnouncements();
+  }
+
+  function renderLecturerAnnouncements() {
+    const unreadList = state.lecturerAnnouncements.filter((a) => !state.lecturerReadSet.has(a.id));
+    const badge = $('lecturer-unread-badge');
+    badge.textContent = unreadList.length;
+    badge.classList.toggle('d-none', unreadList.length === 0);
+
+    // Ana ekranda öne çıkan sabit / okunmamış duyuru çubuğu
+    const banner = $('lecturer-pinned-banner');
+    const highlight = unreadList[0] || state.lecturerAnnouncements.find((a) => a.is_pinned);
+    if (!highlight) {
+      banner.classList.add('d-none');
+      banner.innerHTML = '';
+    } else {
+      const isUnread = !state.lecturerReadSet.has(highlight.id);
+      banner.classList.remove('d-none');
+      banner.innerHTML = `
+        <div class="announcement-card priority-${escapeHtml(highlight.priority || 'info')} ${isUnread ? 'is-unread' : ''}">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+            <div class="d-flex flex-wrap align-items-center gap-1">
+              ${isUnread ? `<span class="badge bg-danger rounded-pill">${escapeHtml(t('ann_new_badge'))}</span>` : ''}
+              ${highlight.is_pinned ? `<span class="badge bg-dark rounded-pill"><i class="bi bi-pin-angle-fill me-1"></i>${escapeHtml(t('ann_pinned_badge'))}</span>` : ''}
+              ${highlight.target_type === 'user' ? `<span class="badge bg-info-subtle text-info-emphasis rounded-pill">${escapeHtml(t('ann_direct_badge'))}</span>` : ''}
+              ${getPriorityBadge(highlight.priority)}
+            </div>
+            <small class="text-muted">${escapeHtml(window.I18N.formatDateTime(highlight.created_at))}</small>
+          </div>
+          <div class="fw-bold text-dark mb-1">${escapeHtml(highlight.title)}</div>
+          <div class="small text-secondary announcement-body mb-2">${escapeHtml(highlight.message)}</div>
+          <div class="d-flex flex-wrap gap-2">
+            ${isUnread ? `<button type="button" class="btn btn-xs btn-success rounded-pill fw-semibold" data-mark-read-ann="${highlight.id}"><i class="bi bi-check2 me-1"></i>${escapeHtml(t('ann_mark_read'))}</button>` : ''}
+            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill fw-semibold" data-goto-lecturer-ann="1">${escapeHtml(t('ann_banner_more'))} (${state.lecturerAnnouncements.length})</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Tam duyuru listesi sekmesi
+    const listEl = $('lecturer-announcements-list');
+    if (state.lecturerAnnouncements.length === 0) {
+      listEl.innerHTML = `
+        <div class="card surface-card border-0">
+          <div class="empty-state">
+            <i class="bi bi-megaphone"></i>
+            <div class="small">${escapeHtml(t('ann_empty'))}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = state.lecturerAnnouncements
+      .map((a) => {
+        const isUnread = !state.lecturerReadSet.has(a.id);
+        return `
+          <div class="announcement-card priority-${escapeHtml(a.priority || 'info')} ${isUnread ? 'is-unread' : ''}">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1.5">
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                ${isUnread ? `<span class="badge bg-danger rounded-pill">${escapeHtml(t('ann_new_badge'))}</span>` : `<span class="badge bg-success-subtle text-success rounded-pill"><i class="bi bi-check2 me-1"></i>${escapeHtml(t('ann_read_badge'))}</span>`}
+                ${a.is_pinned ? `<span class="badge bg-dark rounded-pill"><i class="bi bi-pin-angle-fill me-1"></i>${escapeHtml(t('ann_pinned_badge'))}</span>` : ''}
+                ${a.target_type === 'user' ? `<span class="badge bg-info-subtle text-info-emphasis rounded-pill">${escapeHtml(t('ann_direct_badge'))}</span>` : ''}
+                ${getPriorityBadge(a.priority)}
+              </div>
+              <small class="text-muted">${escapeHtml(window.I18N.formatDateTime(a.created_at))}</small>
+            </div>
+            <div class="fw-bold text-dark mb-1">${escapeHtml(a.title)}</div>
+            <div class="small text-secondary announcement-body mb-2">${escapeHtml(a.message)}</div>
+            ${
+              isUnread
+                ? `<div class="pt-2 border-top"><button type="button" class="btn btn-xs btn-success rounded-pill fw-semibold" data-mark-read-ann="${a.id}"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(t('ann_mark_read'))}</button></div>`
+                : ''
+            }
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  async function markAnnouncementAsRead(annId) {
+    if (!annId || state.lecturerReadSet.has(annId)) return;
+    const { error } = await state.sb
+      .from('announcement_reads')
+      .upsert({ announcement_id: annId, user_id: state.user.id }, { onConflict: 'announcement_id,user_id' });
+    if (error) {
+      showToast(formatSupabaseError(error), 'danger');
+      return;
+    }
+    state.lecturerReadSet.add(annId);
+    renderLecturerAnnouncements();
+    showToast(t('ann_marked_read'), 'success');
   }
 
   function switchLecturerTab(tabName) {
@@ -2520,6 +2870,7 @@
       $('lecturer-top-tabs').classList.add('d-none');
       $('lecturer-select-view').classList.add('d-none');
       $('lecturer-taking-view').classList.remove('d-none');
+      $('app-credit-footer').classList.add('d-none');
 
       renderTakingHeader();
       updateTakingCounters();
@@ -2541,6 +2892,7 @@
     $('lecturer-taking-view').classList.add('d-none');
     $('lecturer-top-tabs').classList.remove('d-none');
     $('lecturer-select-view').classList.remove('d-none');
+    $('app-credit-footer').classList.remove('d-none');
   }
 
   function renderTakingHeader() {
@@ -2668,6 +3020,7 @@
     $('confirm-present-count').textContent = present;
     $('confirm-absent-count').textContent = absent;
     $('confirm-excused-count').textContent = excused;
+    $('submit-session-notes').value = '';
 
     const flagged = state.takingStudents.filter((st) => (state.attendanceMap.get(st.id) || 'present') !== 'present');
     const flaggedList = $('confirm-flagged-list');
@@ -2715,6 +3068,7 @@
     }));
 
     const btn = $('confirm-submit-attendance-btn');
+    const notes = $('submit-session-notes').value.trim() || null;
     setButtonLoading(btn, true, t('saving'));
     try {
       const { error } = await state.sb.from('attendance_sessions').insert({
@@ -2726,6 +3080,7 @@
         present_count: present,
         absent_count: absent,
         excused_count: excused,
+        notes,
         details
       });
 
@@ -2773,6 +3128,7 @@
                 <div class="small text-secondary">
                   ${escapeHtml(getDepartmentName(s.department_id))} • ${escapeHtml(getGradeLabel(s.grade))} - ${escapeHtml(s.section)}
                 </div>
+                ${s.notes ? `<div class="small text-primary text-truncate mt-1"><i class="bi bi-sticky me-1"></i>${escapeHtml(s.notes)}</div>` : ''}
                 <div class="small text-muted mt-1">
                   <i class="bi bi-calendar3 me-1"></i>${escapeHtml(window.I18N.formatDateTime(s.created_at))}
                 </div>
@@ -2812,6 +3168,7 @@
         } else {
           renderLecturerAssignments();
           renderLecturerHistory();
+          renderLecturerAnnouncements();
           if (state.activeAssignment) {
             state.takingStudents.sort((a, b) => a.full_name.localeCompare(b.full_name, window.I18N.getLocale()));
             renderTakingHeader();
@@ -3015,6 +3372,11 @@
     $('filter-user-role').addEventListener('change', renderUsersTable);
 
     $('users-table-body').addEventListener('click', (e) => {
+      const msgBtn = e.target.closest('[data-message-user]');
+      if (msgBtn) {
+        openAnnouncementModal(null, msgBtn.getAttribute('data-message-user'));
+        return;
+      }
       const assignBtn = e.target.closest('[data-quick-assign-user]');
       if (assignBtn) {
         quickAssignLecturer(assignBtn.getAttribute('data-quick-assign-user'));
@@ -3030,6 +3392,21 @@
       if (delBtn && !delBtn.disabled) {
         requestDeleteUser(delBtn.getAttribute('data-delete-user'));
       }
+    });
+
+    // Admin Duyuru & Mesaj Yönetimi
+    $('add-announcement-btn').addEventListener('click', () => openAnnouncementModal(null));
+    $('ann-target-type').addEventListener('change', syncAnnouncementTargetFields);
+    $('announcement-form').addEventListener('submit', handleSaveAnnouncement);
+    $('admin-announcements-list').addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-edit-ann]');
+      if (editBtn) {
+        const a = state.announcements.find((x) => x.id === editBtn.getAttribute('data-edit-ann'));
+        if (a) openAnnouncementModal(a);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-ann]');
+      if (delBtn) requestDeleteAnnouncement(delBtn.getAttribute('data-delete-ann'));
     });
 
     $('add-assignment-form').addEventListener('submit', handleAddAssignment);
@@ -3131,6 +3508,19 @@
     };
     $('lecturer-refresh-btn').addEventListener('click', (e) => refreshLecturer(e.currentTarget));
     $('lecturer-history-refresh-btn').addEventListener('click', (e) => refreshLecturer(e.currentTarget));
+    $('lecturer-ann-refresh-btn').addEventListener('click', (e) => refreshLecturer(e.currentTarget));
+
+    const handleLecturerAnnAction = (e) => {
+      const markBtn = e.target.closest('[data-mark-read-ann]');
+      if (markBtn) {
+        markAnnouncementAsRead(markBtn.getAttribute('data-mark-read-ann'));
+        return;
+      }
+      const gotoBtn = e.target.closest('[data-goto-lecturer-ann]');
+      if (gotoBtn) switchLecturerTab('announcements');
+    };
+    $('lecturer-pinned-banner').addEventListener('click', handleLecturerAnnAction);
+    $('lecturer-announcements-list').addEventListener('click', handleLecturerAnnAction);
 
     $('lecturer-assignments-grid').addEventListener('click', (e) => {
       const card = e.target.closest('[data-start-assignment]');
@@ -3218,6 +3608,7 @@
     modals.dept = new bootstrap.Modal($('dept-modal'));
     modals.grade = new bootstrap.Modal($('grade-modal'));
     modals.section = new bootstrap.Modal($('section-modal'));
+    modals.announcement = new bootstrap.Modal($('announcement-modal'));
     modals.detail = new bootstrap.Modal($('attendance-detail-modal'));
     modals.submitConfirm = new bootstrap.Modal($('submit-confirm-modal'));
     modals.confirm = new bootstrap.Modal($('confirm-modal'));

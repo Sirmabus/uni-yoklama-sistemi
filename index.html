@@ -100,13 +100,13 @@
               <!-- Alert Box inside Auth Card -->
               <div id="auth-alert" class="alert d-none rounded-3 small py-2 px-3 mb-3" role="alert"></div>
 
-              <!-- Sign In Form -->
+              <!-- Sign In Form (Username + Password) -->
               <form id="signin-form" novalidate>
                 <div class="mb-3">
-                  <label for="signin-email" class="form-label small fw-semibold text-secondary" data-i18n="auth_email">E-posta Adresi</label>
+                  <label for="signin-username" class="form-label small fw-semibold text-secondary" data-i18n="auth_username">Kullanıcı Adı</label>
                   <div class="input-group">
-                    <span class="input-group-text bg-light border-end-0 text-secondary"><i class="bi bi-envelope"></i></span>
-                    <input type="email" class="form-control border-start-0 ps-0" id="signin-email" required autocomplete="email" data-i18n-placeholder="auth_email_placeholder" placeholder="ad.soyad@universite.edu.tr">
+                    <span class="input-group-text bg-light border-end-0 text-secondary"><i class="bi bi-person"></i></span>
+                    <input type="text" class="form-control border-start-0 ps-0" id="signin-username" required autocomplete="username" autocapitalize="none" spellcheck="false" data-i18n-placeholder="auth_username_placeholder" placeholder="Örn: ahmet.hoca">
                   </div>
                 </div>
 
@@ -129,8 +129,16 @@
 
               <div class="small text-secondary bg-light rounded-3 p-2.5 mt-4 d-flex align-items-start gap-2">
                 <i class="bi bi-shield-lock text-primary flex-shrink-0 mt-1"></i>
-                <span data-i18n="auth_admin_only_note">Öğretim görevlisi hesapları yalnızca sistem yöneticisi tarafından oluşturulur. Hesabınız yoksa yöneticinizle iletişime geçin.</span>
+                <span data-i18n="auth_admin_only_note">Kullanıcı adı ve şifreler yalnızca sistem yöneticisi tarafından oluşturulur. Hesabınız yoksa yöneticinizle iletişime geçin.</span>
               </div>
+            </div>
+          </div>
+
+          <!-- Signature Credit Badge -->
+          <div class="text-center mt-3">
+            <div class="creator-credit-pill d-inline-flex align-items-center gap-2">
+              <i class="bi bi-code-slash text-primary"></i>
+              <span>Created by <strong>Muhammed YILMAZ</strong></span>
             </div>
           </div>
         </div>
@@ -162,7 +170,7 @@
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
           <button type="button" id="check-update-btn" class="btn btn-sm btn-light border rounded-pill px-2 px-md-2.5 text-secondary" data-i18n-title="system_update_btn">
             <i class="bi bi-cloud-arrow-down"></i>
-            <span class="d-none d-lg-inline ms-1 small" id="app-version-label">v2.1.0</span>
+            <span class="d-none d-lg-inline ms-1 small" id="app-version-label">v3.0.0</span>
           </button>
 
           <button type="button" class="btn btn-sm btn-outline-primary rounded-pill d-none pwa-install-btn" data-i18n-title="install_app">
@@ -228,6 +236,12 @@
               <button class="nav-link text-nowrap" type="button" data-admin-tab="users">
                 <i class="bi bi-person-badge me-1"></i>
                 <span data-i18n="nav_users_assign">Kullanıcılar & Atamalar</span>
+              </button>
+            </li>
+            <li class="nav-item">
+              <button class="nav-link text-nowrap" type="button" data-admin-tab="announcements">
+                <i class="bi bi-megaphone me-1"></i>
+                <span data-i18n="nav_announcements">Duyurular & Mesajlar</span>
               </button>
             </li>
             <li class="nav-item">
@@ -555,7 +569,7 @@
                 <thead class="table-light">
                   <tr>
                     <th data-i18n="full_name">Ad Soyad</th>
-                    <th data-i18n="auth_email">E-posta</th>
+                    <th data-i18n="auth_username">Kullanıcı Adı</th>
                     <th data-i18n="department">Bölüm</th>
                     <th data-i18n="user_role">Rol</th>
                     <th class="text-end" data-i18n="actions">İşlemler</th>
@@ -627,7 +641,23 @@
           </div>
         </section>
 
-        <!-- TAB 5: ATTENDANCE REPORTS -->
+        <!-- TAB 5: ANNOUNCEMENTS & MESSAGING -->
+        <section id="admin-tab-announcements" class="admin-tab-pane d-none">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2">
+              <h2 class="h5 fw-bold mb-0" data-i18n="ann_title">Duyuru & Mesaj Yönetimi</h2>
+              <span id="admin-ann-count-badge" class="badge bg-primary-subtle text-primary rounded-pill">0</span>
+            </div>
+            <button type="button" id="add-announcement-btn" class="btn btn-sm btn-primary rounded-3 fw-semibold px-3">
+              <i class="bi bi-megaphone-fill me-1"></i>
+              <span data-i18n="ann_new_btn">Yeni Duyuru / Mesaj</span>
+            </button>
+          </div>
+
+          <div id="admin-announcements-list" class="d-flex flex-column gap-3"></div>
+        </section>
+
+        <!-- TAB 6: ATTENDANCE REPORTS -->
         <section id="admin-tab-reports" class="admin-tab-pane d-none">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div class="d-flex flex-wrap align-items-center gap-2">
@@ -758,13 +788,18 @@
       <div id="lecturer-top-tabs" class="bg-white border-bottom py-2">
         <div class="container-md">
           <div class="nav nav-pills nav-fill bg-light p-1 rounded-3">
-            <button type="button" class="nav-link active rounded-3 py-2 fw-semibold" data-lecturer-tab="take">
+            <button type="button" class="nav-link active rounded-3 py-2 fw-semibold small" data-lecturer-tab="take">
               <i class="bi bi-check2-square me-1"></i>
               <span data-i18n="lecturer_tab_take">Yoklama Al</span>
             </button>
-            <button type="button" class="nav-link rounded-3 py-2 fw-semibold" data-lecturer-tab="history">
+            <button type="button" class="nav-link rounded-3 py-2 fw-semibold small" data-lecturer-tab="history">
               <i class="bi bi-clock-history me-1"></i>
               <span data-i18n="lecturer_tab_history">Geçmiş Yoklamalarım</span>
+            </button>
+            <button type="button" class="nav-link rounded-3 py-2 fw-semibold small position-relative" data-lecturer-tab="announcements">
+              <i class="bi bi-megaphone me-1"></i>
+              <span data-i18n="lecturer_tab_announcements">Duyurular</span>
+              <span id="lecturer-unread-badge" class="badge rounded-pill bg-danger ms-1 d-none">0</span>
             </button>
           </div>
         </div>
@@ -775,6 +810,9 @@
 
         <!-- Step 1: Course & Section Selection -->
         <div id="lecturer-select-view" class="container-md py-3">
+          <!-- Highlight Banner for Pinned / Unread Announcements -->
+          <div id="lecturer-pinned-banner" class="d-none mb-3"></div>
+
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
               <h2 class="h5 fw-bold mb-0" data-i18n="lecturer_select_title">Atanmış Ders ve Şubeleriniz</h2>
@@ -876,7 +914,35 @@
           <div id="lecturer-history-list" class="d-flex flex-column gap-2"></div>
         </div>
       </section>
+
+      <!-- Lecturer Tab 3: Announcements & Direct Messages -->
+      <section id="lecturer-tab-announcements" class="lecturer-tab-pane d-none">
+        <div class="container-md py-3">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="h5 fw-bold mb-0" data-i18n="lecturer_tab_announcements">Duyurular</h2>
+            <button type="button" id="lecturer-ann-refresh-btn" class="btn btn-sm btn-white border rounded-pill px-3">
+              <i class="bi bi-arrow-clockwise"></i>
+            </button>
+          </div>
+          <div id="lecturer-announcements-list" class="d-flex flex-column gap-2"></div>
+        </div>
+      </section>
     </div>
+
+    <!-- Global Signature Footer -->
+    <footer id="app-credit-footer" class="app-credit-footer border-top bg-white mt-auto py-2.5 px-3">
+      <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+        <div class="d-flex align-items-center gap-2 text-secondary">
+          <span class="creator-credit-pill d-inline-flex align-items-center gap-2">
+            <i class="bi bi-code-slash text-primary"></i>
+            <span>Created by <strong>Muhammed YILMAZ</strong></span>
+          </span>
+        </div>
+        <div class="text-muted small">
+          <span data-i18n="app_title">Üniversite Yoklama Sistemi</span> • <span id="footer-version-label">v3.0.0</span>
+        </div>
+      </div>
+    </footer>
 
   </div>
 
@@ -1007,8 +1073,12 @@
             </div>
 
             <div class="mb-3">
-              <label for="user-email" class="form-label small fw-semibold" data-i18n="auth_email">E-posta Adresi</label>
-              <input type="email" class="form-control" id="user-email" required data-i18n-placeholder="auth_email_placeholder" placeholder="ad.soyad@universite.edu.tr">
+              <label for="user-username" class="form-label small fw-semibold" data-i18n="auth_username">Kullanıcı Adı</label>
+              <div class="input-group">
+                <span class="input-group-text bg-light text-secondary fw-bold">@</span>
+                <input type="text" class="form-control font-mono" id="user-username" required autocapitalize="none" spellcheck="false" data-i18n-placeholder="auth_username_placeholder" placeholder="Örn: ahmet.hoca">
+              </div>
+              <div class="form-text small" data-i18n="auth_username_hint">En az 3 karakter: İngilizce harf, rakam, nokta (.), alt çizgi (_) veya tire (-).</div>
             </div>
 
             <div class="mb-3">
@@ -1198,6 +1268,9 @@
             <li class="nav-item"><button class="nav-link py-1.5" type="button" data-detail-tab="excused" id="detail-tab-btn-excused"></button></li>
           </ul>
 
+          <!-- Optional session note display -->
+          <div id="detail-notes-box" class="alert alert-secondary border-0 bg-light small py-2 px-3 rounded-3 mb-3 d-none"></div>
+
           <!-- Admin inline status edit hint -->
           <div id="detail-admin-edit-banner" class="alert alert-light border small py-2 px-3 rounded-3 mb-2 d-none">
             <i class="bi bi-pencil-square text-primary me-1"></i>
@@ -1269,6 +1342,10 @@
               </div>
             </div>
           </div>
+          <div class="mb-3">
+            <label for="submit-session-notes" class="form-label small fw-semibold text-secondary mb-1" data-i18n="session_notes_label">Ders Konusu / Notu (İsteğe bağlı)</label>
+            <input type="text" id="submit-session-notes" class="form-control form-control-sm" maxlength="200" data-i18n-placeholder="session_notes_placeholder" placeholder="Örn: Hafta 5 - Laboratuvar Uygulaması">
+          </div>
           <div id="confirm-flagged-wrapper">
             <div class="small fw-semibold text-secondary mb-2" data-i18n="lecturer_absent_list_label">Yok / İzinli İşaretlenen Öğrenciler</div>
             <div id="confirm-flagged-list" class="list-group list-group-flush border rounded-3 max-h-220 overflow-auto"></div>
@@ -1297,6 +1374,74 @@
             <button type="button" id="confirm-modal-ok-btn" class="btn btn-danger px-4 fw-semibold" data-i18n="delete">Sil</button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 10: Add / Edit Announcement or Direct Message -->
+  <div class="modal fade" id="announcement-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 rounded-4 shadow">
+        <div class="modal-header border-bottom">
+          <h5 class="modal-title fw-bold" id="ann-modal-title" data-i18n="ann_modal_add">Yeni Duyuru / Mesaj Gönder</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form id="announcement-form">
+          <div class="modal-body">
+            <input type="hidden" id="ann-id">
+
+            <div class="mb-3">
+              <label for="ann-title" class="form-label small fw-semibold" data-i18n="ann_field_title">Başlık</label>
+              <input type="text" class="form-control" id="ann-title" required maxlength="140" data-i18n-placeholder="ann_field_title_ph" placeholder="Örn: Vize Haftası Yoklama Bilgilendirmesi">
+            </div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-sm-7">
+                <label for="ann-target-type" class="form-label small fw-semibold" data-i18n="ann_field_target">Hedef Kitle</label>
+                <select class="form-select form-select-sm" id="ann-target-type">
+                  <option value="all" data-i18n="ann_target_all">Tüm Öğretim Görevlileri</option>
+                  <option value="department" data-i18n="ann_target_department">Belirli Bölüm</option>
+                  <option value="user" data-i18n="ann_target_user">Belirli Kullanıcı (Özel Mesaj)</option>
+                </select>
+              </div>
+              <div class="col-12 col-sm-5">
+                <label for="ann-priority" class="form-label small fw-semibold" data-i18n="ann_field_priority">Öncelik</label>
+                <select class="form-select form-select-sm" id="ann-priority">
+                  <option value="info" data-i18n="ann_priority_info">Bilgi</option>
+                  <option value="important" data-i18n="ann_priority_important">Önemli</option>
+                  <option value="urgent" data-i18n="ann_priority_urgent">Acil</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="ann-target-dept-wrap" class="mb-3 d-none">
+              <label for="ann-target-dept" class="form-label small fw-semibold" data-i18n="department">Bölüm</label>
+              <select class="form-select form-select-sm" id="ann-target-dept"></select>
+            </div>
+
+            <div id="ann-target-user-wrap" class="mb-3 d-none">
+              <label for="ann-target-user" class="form-label small fw-semibold" data-i18n="lecturer">Öğretim Görevlisi</label>
+              <select class="form-select form-select-sm" id="ann-target-user"></select>
+            </div>
+
+            <div class="mb-3">
+              <label for="ann-message" class="form-label small fw-semibold" data-i18n="ann_field_message">Mesaj İçeriği</label>
+              <textarea class="form-control" id="ann-message" rows="4" required data-i18n-placeholder="ann_field_message_ph" placeholder="Öğretim görevlilerine iletmek istediğiniz duyuru veya mesajı yazın..."></textarea>
+            </div>
+
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="ann-pinned">
+              <label class="form-check-label small fw-medium" for="ann-pinned" data-i18n="ann_field_pin">Üstte sabitle (Öne çıkar)</label>
+            </div>
+          </div>
+          <div class="modal-footer border-top">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal" data-i18n="cancel">İptal</button>
+            <button type="submit" id="ann-save-btn" class="btn btn-primary fw-semibold px-4">
+              <i class="bi bi-send-fill me-1"></i>
+              <span data-i18n="ann_send_btn">Yayınla / Gönder</span>
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   </div>

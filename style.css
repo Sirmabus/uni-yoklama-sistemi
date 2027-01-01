@@ -482,6 +482,55 @@ html[dir="rtl"] .table thead th {
   background-color: #fef2f2 !important;
 }
 
+/* Announcements & Messaging Cards */
+.announcement-card {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-inline-start-width: 5px;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+  padding: 1rem 1.15rem;
+}
+
+.announcement-card.priority-info {
+  border-inline-start-color: #2563eb;
+}
+
+.announcement-card.priority-important {
+  border-inline-start-color: #f59e0b;
+  background: #fffdf7;
+}
+
+.announcement-card.priority-urgent {
+  border-inline-start-color: #ef4444;
+  background: #fffafa;
+}
+
+.announcement-card.is-unread {
+  box-shadow: 0 6px 22px rgba(37, 99, 235, 0.1);
+}
+
+.announcement-body {
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+/* Creator Credit Branding ("Created by Muhammed YILMAZ") */
+.creator-credit-pill {
+  background: linear-gradient(135deg, #eff6ff, #f8fafc);
+  border: 1px solid #dbeafe;
+  color: #1e3a8a;
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.32rem 0.85rem;
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.06);
+}
+
+.app-credit-footer {
+  font-size: 0.8rem;
+}
+
 /* Mobile polish */
 @media (max-width: 576px) {
   .kpi-card .card-body {
