@@ -59,6 +59,11 @@
 
     // Rapor görünüm modu ('sessions' | 'absences')
     activeReportsView: 'sessions',
+    lastAbsenceRows: [],
+
+    // Devamsızlık Uyarı Tutanağı durumu
+    tutanakStudent: null,
+    tutanakRefNo: '',
 
     // Yeni oluşturulan kullanıcının kopyalanabilir bilgileri
     lastCreatedCreds: null,
@@ -780,6 +785,9 @@
             <td>${escapeHtml(getGradeLabel(st.grade))}</td>
             <td><span class="badge bg-primary-subtle text-primary">${escapeHtml(st.section)}</span></td>
             <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-sm btn-outline-warning me-1" data-tutanak-student="${st.id}" title="${escapeHtml(t('tutanak_btn'))}">
+                <i class="bi bi-file-earmark-medical"></i>
+              </button>
               <button type="button" class="btn btn-sm btn-outline-primary me-1" data-edit-student="${st.id}" title="${escapeHtml(t('edit'))}">
                 <i class="bi bi-pencil"></i>
               </button>
@@ -2161,9 +2169,16 @@
     }
   }
 
-  function computeStudentAbsenceSummary() {
-    const filteredSessions = getFilteredReports();
+  function computeStudentAbsenceSummary(sessionsSource = null) {
+    const filteredSessions = sessionsSource || getFilteredReports();
     const byStudent = new Map();
+
+    const studentById = new Map();
+    const studentByNo = new Map();
+    state.students.forEach((st) => {
+      studentById.set(st.id, st);
+      studentByNo.set(st.student_no, st);
+    });
 
     filteredSessions.forEach((s) => {
       const details = Array.isArray(s.details) ? s.details : [];
@@ -2172,27 +2187,61 @@
         if (!key) return;
         let rec = byStudent.get(key);
         if (!rec) {
+          const stRef = (d.student_id && studentById.get(d.student_id)) || (d.student_no && studentByNo.get(d.student_no)) || null;
           rec = {
-            student_no: d.student_no || '-',
-            full_name: d.full_name || '-',
+            key: String(key),
+            student_id: d.student_id || (stRef ? stRef.id : null),
+            student_no: d.student_no || (stRef ? stRef.student_no : '-'),
+            full_name: d.full_name || (stRef ? stRef.full_name : '-'),
+            department_id: stRef ? stRef.department_id : s.department_id,
+            grade: stRef ? stRef.grade : s.grade,
+            section: stRef ? stRef.section : s.section,
             total: 0,
             present: 0,
             absent: 0,
-            excused: 0
+            excused: 0,
+            missedSessions: []
           };
           byStudent.set(key, rec);
         }
         rec.total += 1;
-        if (d.status === 'absent') rec.absent += 1;
-        else if (d.status === 'excused') rec.excused += 1;
-        else rec.present += 1;
+        if (d.status === 'absent') {
+          rec.absent += 1;
+          rec.missedSessions.push({
+            created_at: s.created_at,
+            course_name: s.course_name,
+            lecturer_id: s.lecturer_id,
+            department_id: s.department_id,
+            grade: s.grade,
+            section: s.section,
+            status: 'absent',
+            notes: s.notes || ''
+          });
+        } else if (d.status === 'excused') {
+          rec.excused += 1;
+          rec.missedSessions.push({
+            created_at: s.created_at,
+            course_name: s.course_name,
+            lecturer_id: s.lecturer_id,
+            department_id: s.department_id,
+            grade: s.grade,
+            section: s.section,
+            status: 'excused',
+            notes: s.notes || ''
+          });
+        } else {
+          rec.present += 1;
+        }
       });
     });
 
-    const rows = Array.from(byStudent.values()).map((r) => ({
-      ...r,
-      rate: r.total > 0 ? Math.round((r.present / r.total) * 100) : 0
-    }));
+    const rows = Array.from(byStudent.values()).map((r) => {
+      r.missedSessions.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+      return {
+        ...r,
+        rate: r.total > 0 ? Math.round((r.present / r.total) * 100) : 0
+      };
+    });
 
     rows.sort((a, b) => {
       if (b.absent !== a.absent) return b.absent - a.absent;
@@ -2204,6 +2253,7 @@
 
   function renderAbsencesTable() {
     const rows = computeStudentAbsenceSummary();
+    state.lastAbsenceRows = rows;
     const threshold = Math.max(1, parseInt($('absence-threshold-input')?.value || '3', 10) || 3);
     const riskCount = rows.filter((r) => r.absent >= threshold).length;
 
@@ -2211,12 +2261,13 @@
       total: rows.length,
       risk: riskCount
     });
+    $('bulk-print-tutanak-btn').disabled = riskCount === 0;
 
     const tbody = $('absences-table-body');
     if (rows.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="8" class="text-center text-secondary py-5">
+          <td colspan="9" class="text-center text-secondary py-5">
             <i class="bi bi-person-check fs-3 d-block opacity-50 mb-2"></i>
             ${escapeHtml(t('absence_empty'))}
           </td>
@@ -2231,23 +2282,487 @@
         return `
           <tr class="${isRisk ? 'table-row-risk' : ''}">
             <td class="font-mono small fw-semibold text-primary">${escapeHtml(r.student_no)}</td>
-            <td class="fw-semibold text-dark">${escapeHtml(r.full_name)}</td>
+            <td>
+              <div class="fw-semibold text-dark">${escapeHtml(r.full_name)}</div>
+              <small class="text-secondary">${escapeHtml(getDepartmentName(r.department_id))} • ${escapeHtml(getGradeLabel(r.grade))}-${escapeHtml(r.section)}</small>
+            </td>
             <td class="small text-secondary">${r.total}</td>
             <td><span class="badge bg-success-subtle text-success">${r.present}</span></td>
             <td><span class="badge ${isRisk ? 'bg-danger text-white' : 'bg-danger-subtle text-danger'}">${r.absent}</span></td>
             <td><span class="badge bg-warning-subtle text-warning-emphasis">${r.excused}</span></td>
             <td class="fw-bold small ${r.rate < 70 ? 'text-danger' : 'text-dark'}">%${r.rate}</td>
-            <td class="text-end">
+            <td>
               ${
                 isRisk
                   ? `<span class="badge bg-danger rounded-pill"><i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeHtml(t('absence_risk_badge'))}</span>`
                   : `<span class="badge bg-success-subtle text-success rounded-pill">${escapeHtml(t('absence_ok_badge'))}</span>`
               }
             </td>
+            <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-xs ${isRisk ? 'btn-danger' : 'btn-outline-primary'} rounded-pill fw-semibold" data-open-tutanak="${escapeHtml(r.key)}">
+                <i class="bi bi-file-earmark-medical me-1"></i>${escapeHtml(t('tutanak_btn'))}
+              </button>
+            </td>
           </tr>
         `;
       })
       .join('');
+  }
+
+  // --------------------------------------------------------------------------
+  // DEVAMSIZLIK UYARI TUTANAĞI VE RAPOR MODÜLÜ (TR / EN / AR + RTL PDF)
+  // --------------------------------------------------------------------------
+  const TUTANAK_INST_KEY = 'uni_tutanak_institution';
+  const TUTANAK_OFFICER_KEY = 'uni_tutanak_officer';
+
+  function getGradeLabelForLang(gradeCode, lang) {
+    const strCode = String(gradeCode ?? '');
+    const g = state.grades.find((item) => String(item.code) === strCode);
+    return window.I18N.formatGrade(strCode, g ? g.name : null, lang);
+  }
+
+  function generateTutanakRefNo(studentNo) {
+    const now = new Date();
+    const ymd = toLocalYmd(now).replace(/-/g, '');
+    const cleanNo = String(studentNo || '0000').replace(/[^a-zA-Z0-9]/g, '').slice(-8);
+    return `TTN-${ymd}-${cleanNo}`;
+  }
+
+  function determineDefaultWarningLevel(absentCount) {
+    const threshold = Math.max(1, parseInt($('absence-threshold-input')?.value || '3', 10) || 3);
+    if (absentCount > threshold) return 'exceeded';
+    if (absentCount === threshold) return 'final';
+    return 'first';
+  }
+
+  function buildTutanakData(studentRec, opts = {}) {
+    const lang = opts.lang || window.I18N.getLang();
+    const tl = (k, p) => window.I18N.tLang(lang, k, p);
+    const level = opts.level || determineDefaultWarningLevel(studentRec.absent);
+    const savedInst = (localStorage.getItem(TUTANAK_INST_KEY) || '').trim();
+    const institution = (opts.institution !== undefined ? opts.institution : savedInst).trim() || tl('tutanak_default_institution');
+    const savedOfficer = (localStorage.getItem(TUTANAK_OFFICER_KEY) || '').trim();
+    const officer = (opts.officer !== undefined ? opts.officer : savedOfficer).trim() || (state.profile ? state.profile.full_name : '-');
+    const customNote = (opts.customNote || '').trim();
+    const refNo = opts.refNo || generateTutanakRefNo(studentRec.student_no);
+    const issueDateIso = opts.issueDateIso || new Date().toISOString();
+
+    const deptName = getDepartmentName(studentRec.department_id);
+    const classLabel = `${getGradeLabelForLang(studentRec.grade, lang)} - ${window.I18N.formatSection(studentRec.section, lang)}`;
+
+    const bodyKey =
+      level === 'exceeded'
+        ? 'tutanak_warning_body_exceeded'
+        : level === 'final'
+          ? 'tutanak_warning_body_final'
+          : 'tutanak_warning_body_first';
+
+    const levelLabel =
+      level === 'exceeded'
+        ? tl('tutanak_level_exceeded')
+        : level === 'final'
+          ? tl('tutanak_level_final')
+          : tl('tutanak_level_first');
+
+    const warningText = tl(bodyKey, {
+      name: studentRec.full_name,
+      no: studentRec.student_no,
+      dept: deptName,
+      class: classLabel,
+      total: studentRec.total,
+      absent: studentRec.absent,
+      excused: studentRec.excused,
+      rate: studentRec.rate
+    });
+
+    return {
+      lang,
+      isRtl: lang === 'ar',
+      tl,
+      level,
+      levelLabel,
+      institution,
+      officer,
+      customNote,
+      refNo,
+      issueDateIso,
+      issueDateFormatted: window.I18N.formatDate(issueDateIso, lang),
+      deptName,
+      classLabel,
+      warningText,
+      student: studentRec
+    };
+  }
+
+  function renderTutanakDocumentHtml(data) {
+    const { tl, student } = data;
+    const levelBadgeStyle =
+      data.level === 'first'
+        ? 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;'
+        : 'background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;';
+
+    const missedRowsHtml =
+      student.missedSessions && student.missedSessions.length > 0
+        ? student.missedSessions
+            .map((m, idx) => {
+              const isAbsent = m.status === 'absent';
+              const pillStyle = isAbsent
+                ? 'background:#fee2e2;color:#b91c1c;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;'
+                : 'background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;';
+              return `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td style="white-space:nowrap;">${escapeHtml(window.I18N.formatDateTime(m.created_at, data.lang))}</td>
+                  <td><strong>${escapeHtml(m.course_name)}</strong></td>
+                  <td>${escapeHtml(getProfileName(m.lecturer_id))}</td>
+                  <td><span style="${pillStyle}">${escapeHtml(window.I18N.statusLabel(m.status, data.lang))}</span></td>
+                  <td>${escapeHtml(m.notes || '-')}</td>
+                </tr>
+              `;
+            })
+            .join('')
+        : `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:14px;">${escapeHtml(tl('tutanak_no_missed_rows'))}</td></tr>`;
+
+    return `
+      <div class="tutanak-doc" dir="${data.isRtl ? 'rtl' : 'ltr'}" lang="${data.lang}">
+        <div class="tutanak-header">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div class="tutanak-institution">${escapeHtml(data.institution)}</div>
+              <div class="tutanak-doc-title">${escapeHtml(tl('tutanak_doc_title'))}</div>
+              <div style="font-size:0.82rem;color:#475569;margin-top:2px;">${escapeHtml(tl('tutanak_doc_subtitle'))}</div>
+            </div>
+            <div style="text-align:${data.isRtl ? 'left' : 'right'};font-size:0.8rem;color:#475569;">
+              <div><strong>${escapeHtml(tl('tutanak_ref_no'))}:</strong> <span class="font-mono">${escapeHtml(data.refNo)}</span></div>
+              <div><strong>${escapeHtml(tl('tutanak_issue_date'))}:</strong> ${escapeHtml(data.issueDateFormatted)}</div>
+              <div style="margin-top:6px;">
+                <span style="display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:0.75rem;${levelBadgeStyle}">
+                  ${escapeHtml(data.levelLabel)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="font-weight:700;font-size:0.85rem;color:#1e3a8a;margin-bottom:6px;">${escapeHtml(tl('tutanak_student_info'))}</div>
+        <div class="tutanak-info-grid" style="margin-bottom:14px;">
+          <div><span style="color:#64748b;">${escapeHtml(tl('full_name'))}:</span> <strong>${escapeHtml(student.full_name)}</strong></div>
+          <div><span style="color:#64748b;">${escapeHtml(tl('student_no'))}:</span> <strong class="font-mono">${escapeHtml(student.student_no)}</strong></div>
+          <div><span style="color:#64748b;">${escapeHtml(tl('department'))}:</span> <strong>${escapeHtml(data.deptName)}</strong></div>
+          <div><span style="color:#64748b;">${escapeHtml(tl('grade'))} / ${escapeHtml(tl('section'))}:</span> <strong>${escapeHtml(data.classLabel)}</strong></div>
+        </div>
+
+        <div style="font-weight:700;font-size:0.85rem;color:#1e3a8a;margin-bottom:6px;">${escapeHtml(tl('tutanak_attendance_summary'))}</div>
+        <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:16px;text-align:center;">
+          <div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px 4px;background:#f8fafc;">
+            <div style="font-size:1.1rem;font-weight:800;">${student.total}</div>
+            <div style="font-size:0.72rem;color:#64748b;">${escapeHtml(tl('absence_sessions_col'))}</div>
+          </div>
+          <div style="border:1px solid #a7f3d0;border-radius:8px;padding:8px 4px;background:#ecfdf5;color:#047857;">
+            <div style="font-size:1.1rem;font-weight:800;">${student.present}</div>
+            <div style="font-size:0.72rem;">${escapeHtml(tl('status_present'))}</div>
+          </div>
+          <div style="border:1px solid #fecaca;border-radius:8px;padding:8px 4px;background:#fef2f2;color:#b91c1c;">
+            <div style="font-size:1.1rem;font-weight:800;">${student.absent}</div>
+            <div style="font-size:0.72rem;">${escapeHtml(tl('status_absent'))}</div>
+          </div>
+          <div style="border:1px solid #fde68a;border-radius:8px;padding:8px 4px;background:#fffbeb;color:#b45309;">
+            <div style="font-size:1.1rem;font-weight:800;">${student.excused}</div>
+            <div style="font-size:0.72rem;">${escapeHtml(tl('status_excused'))}</div>
+          </div>
+          <div style="border:1px solid #dbeafe;border-radius:8px;padding:8px 4px;background:#eff6ff;color:#1d4ed8;">
+            <div style="font-size:1.1rem;font-weight:800;">%${student.rate}</div>
+            <div style="font-size:0.72rem;">${escapeHtml(tl('attendance_rate'))}</div>
+          </div>
+        </div>
+
+        <div style="font-weight:700;font-size:0.85rem;color:#991b1b;margin-bottom:6px;">${escapeHtml(tl('tutanak_warning_heading'))}</div>
+        <div class="tutanak-warning-box ${data.level === 'first' ? 'level-first' : ''}" style="margin-bottom:16px;">
+          <div>${escapeHtml(data.warningText)}</div>
+          ${
+            data.customNote
+              ? `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed rgba(15,23,42,0.18);"><strong>${escapeHtml(tl('session_note_prefix'))}:</strong> ${escapeHtml(data.customNote)}</div>`
+              : ''
+          }
+        </div>
+
+        <div style="font-weight:700;font-size:0.85rem;color:#1e3a8a;margin-bottom:6px;">${escapeHtml(tl('tutanak_missed_table_title'))}</div>
+        <div class="table-responsive" style="margin-bottom:14px;">
+          <table class="table table-sm table-bordered align-middle mb-0" style="font-size:0.82rem;">
+            <thead class="table-light">
+              <tr>
+                <th>#</th>
+                <th>${escapeHtml(tl('date_time'))}</th>
+                <th>${escapeHtml(tl('course_name'))}</th>
+                <th>${escapeHtml(tl('lecturer'))}</th>
+                <th>${escapeHtml(tl('status'))}</th>
+                <th>${escapeHtml(tl('session_note_prefix'))}</th>
+              </tr>
+            </thead>
+            <tbody>${missedRowsHtml}</tbody>
+          </table>
+        </div>
+
+        <div class="tutanak-signatures">
+          <div class="tutanak-sig-box">
+            <div style="font-weight:700;font-size:0.85rem;">${escapeHtml(tl('tutanak_sig_officer'))}</div>
+            <div style="font-size:0.8rem;color:#475569;">${escapeHtml(data.officer)}</div>
+            <div class="tutanak-sig-space"></div>
+            <div style="font-size:0.75rem;color:#64748b;">${escapeHtml(tl('tutanak_sig_line'))}</div>
+          </div>
+          <div class="tutanak-sig-box">
+            <div style="font-weight:700;font-size:0.85rem;">${escapeHtml(tl('tutanak_sig_student'))}</div>
+            <div style="font-size:0.8rem;color:#475569;">${escapeHtml(student.full_name)} (${escapeHtml(student.student_no)})</div>
+            <div class="tutanak-sig-space"></div>
+            <div style="font-size:0.75rem;color:#64748b;">${escapeHtml(tl('tutanak_sig_line'))}</div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px;text-align:center;font-size:0.72rem;color:#94a3b8;">
+          ${escapeHtml(tl('app_title'))} • Created by Muhammed YILMAZ
+        </div>
+      </div>
+    `;
+  }
+
+  function getCurrentTutanakData() {
+    if (!state.tutanakStudent) return null;
+    const lang = $('tutanak-lang-select').value || window.I18N.getLang();
+    const level = $('tutanak-level-select').value || 'final';
+    const institution = $('tutanak-institution-input').value;
+    const officer = $('tutanak-officer-input').value;
+    const customNote = $('tutanak-custom-note').value;
+    return buildTutanakData(state.tutanakStudent, {
+      lang,
+      level,
+      institution,
+      officer,
+      customNote,
+      refNo: state.tutanakRefNo
+    });
+  }
+
+  function renderTutanakPreview() {
+    const data = getCurrentTutanakData();
+    if (!data) return;
+    const paper = $('tutanak-preview-paper');
+    paper.setAttribute('dir', data.isRtl ? 'rtl' : 'ltr');
+    paper.setAttribute('lang', data.lang);
+    paper.innerHTML = renderTutanakDocumentHtml(data);
+  }
+
+  function openTutanakModal(studentRec) {
+    if (!studentRec) return;
+    state.tutanakStudent = studentRec;
+    state.tutanakRefNo = generateTutanakRefNo(studentRec.student_no);
+
+    const uiLang = window.I18N.getLang();
+    $('tutanak-lang-select').value = uiLang;
+    $('tutanak-level-select').value = determineDefaultWarningLevel(studentRec.absent);
+    const instInput = $('tutanak-institution-input');
+    instInput.value = localStorage.getItem(TUTANAK_INST_KEY) || '';
+    instInput.placeholder = t('tutanak_default_institution');
+    $('tutanak-officer-input').value = localStorage.getItem(TUTANAK_OFFICER_KEY) || (state.profile ? state.profile.full_name : '');
+    $('tutanak-custom-note').value = '';
+
+    renderTutanakPreview();
+    modals.tutanak.show();
+  }
+
+  function openTutanakForStudentId(studentId) {
+    const st = state.students.find((s) => s.id === studentId);
+    if (!st) return;
+    const allSummaries = computeStudentAbsenceSummary(state.sessions);
+    const match = allSummaries.find((r) => r.student_id === st.id || r.student_no === st.student_no);
+    if (!match) {
+      showToast(t('tutanak_no_records_student'), 'warning');
+      return;
+    }
+    openTutanakModal(match);
+  }
+
+  function openPrintWindowForTutanaks(docsDataList, title) {
+    const win = window.open('', '_blank', 'width=940,height=780');
+    if (!win) {
+      showToast(t('tutanak_popup_blocked'), 'warning');
+      return;
+    }
+
+    const firstLang = docsDataList[0]?.lang || window.I18N.getLang();
+    const pagesHtml = docsDataList
+      .map(
+        (d, idx) =>
+          `<div class="print-page ${idx < docsDataList.length - 1 ? 'page-break' : ''}">${renderTutanakDocumentHtml(d)}</div>`
+      )
+      .join('');
+
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="${firstLang}" dir="${firstLang === 'ar' ? 'rtl' : 'ltr'}">
+<head>
+  <meta charset="UTF-8">
+  <title>${escapeHtml(title)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    @page { size: A4; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #f1f5f9;
+      color: #0f172a;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .print-page {
+      background: #ffffff;
+      max-width: 820px;
+      margin: 0 auto 20px;
+      padding: 28px 32px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+    }
+    .tutanak-doc[dir="rtl"] { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .tutanak-header { border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; }
+    .tutanak-institution { font-size: 0.9rem; font-weight: 700; color: #1e40af; text-transform: uppercase; }
+    .tutanak-doc-title { font-size: 1.2rem; font-weight: 800; color: #0f172a; margin-top: 3px; }
+    .tutanak-info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 0.88rem; }
+    .tutanak-warning-box { border: 1.5px solid #fecaca; border-inline-start: 5px solid #dc2626; background: #fef2f2; border-radius: 8px; padding: 12px 14px; line-height: 1.7; font-size: 0.92rem; }
+    .tutanak-warning-box.level-first { border-color: #fde68a; border-inline-start-color: #d97706; background: #fffbeb; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: start; }
+    th { background: #f1f5f9; font-weight: 700; color: #334155; }
+    .tutanak-signatures { display: grid; grid-template-columns: repeat(2, 1fr); gap: 28px; margin-top: 28px; padding-top: 14px; border-top: 1px dashed #cbd5e1; }
+    .tutanak-sig-box { text-align: center; }
+    .tutanak-sig-space { height: 50px; border-bottom: 1px solid #64748b; margin: 8px 18px 6px; }
+    .page-break { page-break-after: always; break-after: page; }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .print-page { border: none; border-radius: 0; margin: 0; padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  ${pagesHtml}
+  <script>
+    window.onload = function () {
+      setTimeout(function () { window.print(); }, 350);
+    };
+  </script>
+</body>
+</html>`);
+    win.document.close();
+  }
+
+  async function copyTutanakPlainText() {
+    const d = getCurrentTutanakData();
+    if (!d) return;
+    const { tl, student } = d;
+    const lines = [
+      d.institution,
+      d.tl('tutanak_doc_title'),
+      `${tl('tutanak_ref_no')}: ${d.refNo} | ${tl('tutanak_issue_date')}: ${d.issueDateFormatted}`,
+      `${tl('tutanak_warning_level_label')}: ${d.levelLabel}`,
+      '----------------------------------------',
+      `${tl('full_name')}: ${student.full_name}`,
+      `${tl('student_no')}: ${student.student_no}`,
+      `${tl('department')}: ${d.deptName} (${d.classLabel})`,
+      `${tl('absence_sessions_col')}: ${student.total} | ${tl('status_present')}: ${student.present} | ${tl('status_absent')}: ${student.absent} | ${tl('status_excused')}: ${student.excused} | ${tl('attendance_rate')}: %${student.rate}`,
+      '----------------------------------------',
+      d.warningText
+    ];
+    if (d.customNote) {
+      lines.push(`${tl('session_note_prefix')}: ${d.customNote}`);
+    }
+    if (student.missedSessions && student.missedSessions.length > 0) {
+      lines.push('', `${tl('tutanak_missed_table_title')}:`);
+      student.missedSessions.forEach((m, i) => {
+        lines.push(
+          `${i + 1}. ${window.I18N.formatDateTime(m.created_at, d.lang)} — ${m.course_name} (${window.I18N.statusLabel(m.status, d.lang)})${m.notes ? ` [${m.notes}]` : ''}`
+        );
+      });
+    }
+
+    const text = lines.join('\n');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(t('tutanak_copied'), 'success');
+    } catch {
+      showToast(t('err_network'), 'warning');
+    }
+  }
+
+  function exportTutanakToExcel() {
+    if (typeof XLSX === 'undefined') return;
+    const d = getCurrentTutanakData();
+    if (!d) return;
+    const { tl, student } = d;
+
+    const headerRows = [
+      [d.institution],
+      [tl('tutanak_doc_title')],
+      [tl('tutanak_ref_no'), d.refNo, tl('tutanak_issue_date'), d.issueDateFormatted],
+      [tl('tutanak_warning_level_label'), d.levelLabel, tl('tutanak_officer_label'), d.officer],
+      [],
+      [tl('full_name'), student.full_name, tl('student_no'), student.student_no],
+      [tl('department'), d.deptName, `${tl('grade')} / ${tl('section')}`, d.classLabel],
+      [tl('absence_sessions_col'), student.total, tl('status_present'), student.present],
+      [tl('status_absent'), student.absent, tl('status_excused'), student.excused],
+      [tl('attendance_rate'), `${student.rate}%`],
+      [],
+      [tl('tutanak_warning_heading'), d.warningText],
+      ...(d.customNote ? [[tl('session_note_prefix'), d.customNote]] : []),
+      [],
+      [tl('tutanak_missed_table_title')],
+      ['#', tl('date_time'), tl('course_name'), tl('lecturer'), tl('status'), tl('session_note_prefix')]
+    ];
+
+    const detailRows = (student.missedSessions || []).map((m, i) => [
+      i + 1,
+      window.I18N.formatDateTime(m.created_at, d.lang),
+      m.course_name,
+      getProfileName(m.lecturer_id),
+      window.I18N.statusLabel(m.status, d.lang),
+      m.notes || ''
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet([...headerRows, ...detailRows]);
+    ws['!cols'] = [{ wch: 24 }, { wch: 26 }, { wch: 26 }, { wch: 24 }, { wch: 14 }, { wch: 26 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Tutanak');
+    XLSX.writeFile(wb, `tutanak_${student.student_no}_${toLocalYmd(new Date())}.xlsx`);
+    showToast(t('excel_exported'), 'success');
+  }
+
+  function handleBulkPrintRiskTutanaks() {
+    const rows = computeStudentAbsenceSummary();
+    const threshold = Math.max(1, parseInt($('absence-threshold-input')?.value || '3', 10) || 3);
+    const risky = rows.filter((r) => r.absent >= threshold);
+    if (risky.length === 0) {
+      showToast(t('tutanak_bulk_none'), 'warning');
+      return;
+    }
+
+    const lang = window.I18N.getLang();
+    const docs = risky.map((r) =>
+      buildTutanakData(r, {
+        lang,
+        level: r.absent > threshold ? 'exceeded' : 'final'
+      })
+    );
+    openPrintWindowForTutanaks(docs, t('tutanak_modal_title'));
   }
 
   function exportAbsencesToExcel() {
@@ -3180,6 +3695,10 @@
       if (state.detailSession) {
         renderSessionDetailModal();
       }
+      if (state.tutanakStudent) {
+        $('tutanak-institution-input').placeholder = t('tutanak_default_institution');
+        renderTutanakPreview();
+      }
     });
 
     // Şifre görünürlüğü toggle
@@ -3277,6 +3796,11 @@
     });
 
     $('students-table-body').addEventListener('click', (e) => {
+      const tutanakBtn = e.target.closest('[data-tutanak-student]');
+      if (tutanakBtn) {
+        openTutanakForStudentId(tutanakBtn.getAttribute('data-tutanak-student'));
+        return;
+      }
       const editBtn = e.target.closest('[data-edit-student]');
       if (editBtn) {
         const st = state.students.find((s) => s.id === editBtn.getAttribute('data-edit-student'));
@@ -3422,6 +3946,35 @@
     });
     $('absence-threshold-input').addEventListener('input', renderAbsencesTable);
     $('export-absences-btn').addEventListener('click', exportAbsencesToExcel);
+    $('bulk-print-tutanak-btn').addEventListener('click', handleBulkPrintRiskTutanaks);
+
+    $('absences-table-body').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-open-tutanak]');
+      if (!btn) return;
+      const key = btn.getAttribute('data-open-tutanak');
+      const rec = state.lastAbsenceRows.find((r) => r.key === key);
+      if (rec) openTutanakModal(rec);
+    });
+
+    // Devamsızlık Uyarı Tutanağı Modalı
+    ['tutanak-lang-select', 'tutanak-level-select'].forEach((id) => {
+      $(id).addEventListener('change', renderTutanakPreview);
+    });
+    $('tutanak-institution-input').addEventListener('input', () => {
+      localStorage.setItem(TUTANAK_INST_KEY, $('tutanak-institution-input').value.trim());
+      renderTutanakPreview();
+    });
+    $('tutanak-officer-input').addEventListener('input', () => {
+      localStorage.setItem(TUTANAK_OFFICER_KEY, $('tutanak-officer-input').value.trim());
+      renderTutanakPreview();
+    });
+    $('tutanak-custom-note').addEventListener('input', renderTutanakPreview);
+    $('tutanak-copy-btn').addEventListener('click', copyTutanakPlainText);
+    $('tutanak-excel-btn').addEventListener('click', exportTutanakToExcel);
+    $('tutanak-print-btn').addEventListener('click', () => {
+      const d = getCurrentTutanakData();
+      if (d) openPrintWindowForTutanaks([d], `${d.tl('tutanak_doc_title')} - ${d.student.student_no}`);
+    });
 
     document.querySelectorAll('.quick-date-btn').forEach((btn) => {
       btn.addEventListener('click', () => applyQuickDateRange(btn.getAttribute('data-range')));
@@ -3609,6 +4162,7 @@
     modals.grade = new bootstrap.Modal($('grade-modal'));
     modals.section = new bootstrap.Modal($('section-modal'));
     modals.announcement = new bootstrap.Modal($('announcement-modal'));
+    modals.tutanak = new bootstrap.Modal($('tutanak-modal'));
     modals.detail = new bootstrap.Modal($('attendance-detail-modal'));
     modals.submitConfirm = new bootstrap.Modal($('submit-confirm-modal'));
     modals.confirm = new bootstrap.Modal($('confirm-modal'));

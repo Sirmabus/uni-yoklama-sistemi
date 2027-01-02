@@ -1,4 +1,4 @@
-# Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi (v3.0)
+# Üniversite Öğrenci Yoklama ve Devamsızlık Takip Sistemi (v3.1)
 
 *Created by **Muhammed YILMAZ***
 
@@ -8,6 +8,10 @@ GitHub Pages üzerinde tamamen ücretsiz barındırılabilen, arka uç olarak **
 
 ## Özellikler
 
+- **Resmi Devamsızlık Uyarı Tutanağı & Raporu (TR / EN / AR + RTL PDF):**
+  - Devamsızlık yapan her öğrenci için tek tıkla resmi **Devamsızlık Uyarı Tutanağı** oluşturulur (Öğrenci Devamsızlık Özeti ve Öğrenciler tablosundan erişilebilir).
+  - Tutanak dili belge içinden anlık olarak **Türkçe, İngilizce veya Arapça (tam RTL)** seçilebilir; uyarı derecesi (**1. Uyarı / Kesin Uyarı / Devamsızlık Sınırı Aşıldı**), resmi uyarı metni, tarih sırasıyla tüm devamsızlık/izin dökümü ve yetkili/öğrenci imza alanları otomatik doldurulur.
+  - Tek tıkla **A4 Yazdır / PDF Kaydet**, **Metni Kopyala**, **Tutanak (.xlsx)** ve **Riskli Öğrenciler İçin Toplu Tutanak Yazdır** özellikleri bulunur.
 - **Kullanıcı Adı (`username`) ile Giriş & Çoklu Yönetici (Multi-Admin):**
   - E-posta zorunluluğu olmadan doğrudan **Kullanıcı Adı + Şifre** ile güvenli giriş (`resolve_login_email` ile mevcut eski e-posta hesapları da geriye dönük çalışır).
   - Admin panelinden istenen kullanıcı adı, şifre, bölüm ve rol (**Öğretim Görevlisi** veya **Yönetici**) belirlenerek anında aktif hesap açılır; giriş bilgileri tek tıkla kopyalanabilir.

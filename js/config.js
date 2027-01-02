@@ -14,7 +14,7 @@ window.APP_CONFIG = {
   SUPABASE_URL: 'https://zvwlcafgcstxykksrumt.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_1FAGEYCH5isgxhvTB71_Vg_WWB0eRsv',
   DEFAULT_LANG: 'tr',
-  APP_VERSION: '3.0.0'
+  APP_VERSION: '3.1.0'
 };
 
 /**

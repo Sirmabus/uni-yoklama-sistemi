@@ -170,7 +170,7 @@
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
           <button type="button" id="check-update-btn" class="btn btn-sm btn-light border rounded-pill px-2 px-md-2.5 text-secondary" data-i18n-title="system_update_btn">
             <i class="bi bi-cloud-arrow-down"></i>
-            <span class="d-none d-lg-inline ms-1 small" id="app-version-label">v3.0.0</span>
+            <span class="d-none d-lg-inline ms-1 small" id="app-version-label">v3.1.0</span>
           </button>
 
           <button type="button" class="btn btn-sm btn-outline-primary rounded-pill d-none pwa-install-btn" data-i18n-title="install_app">
@@ -751,7 +751,13 @@
           <!-- Reports View B: Student Absence Summary Table -->
           <div id="reports-absences-pane" class="card surface-card border-0 d-none">
             <div class="card-header bg-transparent border-bottom py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <span id="absence-summary-badge" class="badge bg-danger-subtle text-danger rounded-pill"></span>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <span id="absence-summary-badge" class="badge bg-danger-subtle text-danger rounded-pill"></span>
+                <button type="button" id="bulk-print-tutanak-btn" class="btn btn-xs btn-outline-danger rounded-pill fw-semibold">
+                  <i class="bi bi-file-earmark-text me-1"></i>
+                  <span data-i18n="tutanak_bulk_print_btn">Riskli Tutanakları Yazdır</span>
+                </button>
+              </div>
               <div class="d-flex align-items-center gap-2">
                 <label for="absence-threshold-input" class="small fw-semibold text-secondary mb-0 text-nowrap" data-i18n="absence_threshold_label">Uyarı Eşiği (Yok ≥)</label>
                 <input type="number" id="absence-threshold-input" class="form-control form-control-sm text-center fw-bold" value="3" min="1" max="50" style="width: 72px;">
@@ -768,7 +774,8 @@
                     <th data-i18n="status_absent">Yok</th>
                     <th data-i18n="status_excused">İzinli</th>
                     <th data-i18n="attendance_rate">Katılım</th>
-                    <th class="text-end" data-i18n="status">Durum</th>
+                    <th data-i18n="status">Durum</th>
+                    <th class="text-end" data-i18n="actions">İşlemler</th>
                   </tr>
                 </thead>
                 <tbody id="absences-table-body"></tbody>
@@ -939,7 +946,7 @@
           </span>
         </div>
         <div class="text-muted small">
-          <span data-i18n="app_title">Üniversite Yoklama Sistemi</span> • <span id="footer-version-label">v3.0.0</span>
+          <span data-i18n="app_title">Üniversite Yoklama Sistemi</span> • <span id="footer-version-label">v3.1.0</span>
         </div>
       </div>
     </footer>
@@ -1442,6 +1449,80 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 11: Official Absence Warning Report (Tutanak) -->
+  <div class="modal fade" id="tutanak-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+      <div class="modal-content border-0 rounded-4 shadow">
+        <div class="modal-header border-bottom">
+          <h5 class="modal-title fw-bold">
+            <i class="bi bi-file-earmark-medical text-danger me-1"></i>
+            <span data-i18n="tutanak_modal_title">Devamsızlık Uyarı Tutanağı ve Raporu</span>
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body bg-light">
+          <!-- Tutanak Configuration Bar -->
+          <div class="card border-0 shadow-xs rounded-3 mb-3">
+            <div class="card-body py-3">
+              <div class="row g-2">
+                <div class="col-6 col-md-2">
+                  <label for="tutanak-lang-select" class="form-label small fw-semibold text-secondary mb-1" data-i18n="tutanak_doc_lang_label">Tutanak Dili</label>
+                  <select id="tutanak-lang-select" class="form-select form-select-sm fw-semibold">
+                    <option value="tr">Türkçe (TR)</option>
+                    <option value="en">English (EN)</option>
+                    <option value="ar">العربية (AR)</option>
+                  </select>
+                </div>
+                <div class="col-6 col-md-3">
+                  <label for="tutanak-level-select" class="form-label small fw-semibold text-secondary mb-1" data-i18n="tutanak_warning_level_label">Uyarı Derecesi</label>
+                  <select id="tutanak-level-select" class="form-select form-select-sm">
+                    <option value="first" data-i18n="tutanak_level_first">1. Uyarı (Bilgilendirme)</option>
+                    <option value="final" data-i18n="tutanak_level_final">Kesin Uyarı (Sınırda)</option>
+                    <option value="exceeded" data-i18n="tutanak_level_exceeded">Devamsızlık Sınırı Aşıldı</option>
+                  </select>
+                </div>
+                <div class="col-12 col-md-4">
+                  <label for="tutanak-institution-input" class="form-label small fw-semibold text-secondary mb-1" data-i18n="tutanak_institution_label">Kurum / Fakülte Adı</label>
+                  <input type="text" id="tutanak-institution-input" class="form-control form-control-sm">
+                </div>
+                <div class="col-12 col-md-3">
+                  <label for="tutanak-officer-input" class="form-label small fw-semibold text-secondary mb-1" data-i18n="tutanak_officer_label">Düzenleyen Yetkili</label>
+                  <input type="text" id="tutanak-officer-input" class="form-control form-control-sm">
+                </div>
+                <div class="col-12">
+                  <label for="tutanak-custom-note" class="form-label small fw-semibold text-secondary mb-1" data-i18n="tutanak_custom_note_label">Ek Açıklama / Özel Uyarı Notu (İsteğe bağlı)</label>
+                  <textarea id="tutanak-custom-note" class="form-control form-control-sm" rows="2" data-i18n-placeholder="tutanak_custom_note_ph" placeholder="Tutanağa eklemek istediğiniz özel bir uyarı veya karar notu yazabilirsiniz..."></textarea>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Official A4-Style Live Preview Paper -->
+          <div id="tutanak-preview-paper" class="tutanak-paper mx-auto"></div>
+        </div>
+        <div class="modal-footer border-top flex-wrap justify-content-between gap-2">
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="tutanak-copy-btn" class="btn btn-sm btn-outline-secondary fw-semibold">
+              <i class="bi bi-clipboard me-1"></i>
+              <span data-i18n="tutanak_copy_text">Metni Kopyala</span>
+            </button>
+            <button type="button" id="tutanak-excel-btn" class="btn btn-sm btn-outline-success fw-semibold">
+              <i class="bi bi-file-earmark-excel me-1"></i>
+              <span data-i18n="tutanak_export_excel">Tutanak (.xlsx)</span>
+            </button>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="tutanak-print-btn" class="btn btn-sm btn-primary fw-semibold px-3">
+              <i class="bi bi-printer-fill me-1"></i>
+              <span data-i18n="tutanak_print_pdf">Yazdır / PDF Kaydet</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal" data-i18n="close">Kapat</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

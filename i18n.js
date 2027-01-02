@@ -284,6 +284,43 @@
       absence_ok_badge: 'Normal',
       absence_summary_badge: '{total} öğrenci • {risk} riskli',
       absence_empty: 'Seçili filtrelerde hesaplanacak yoklama oturumu bulunamadı.',
+
+      // Official Absence Warning Report (Tutanak)
+      tutanak_btn: 'Tutanak',
+      tutanak_modal_title: 'Devamsızlık Uyarı Tutanağı ve Raporu',
+      tutanak_doc_title: 'DEVAMSIZLIK UYARI TUTANAĞI VE RAPORU',
+      tutanak_doc_subtitle: 'Resmi Öğrenci Devamsızlık Bildirim Belgesi',
+      tutanak_default_institution: 'Üniversite Öğrenci İşleri / Dekanlık',
+      tutanak_institution_label: 'Kurum / Fakülte Adı',
+      tutanak_officer_label: 'Düzenleyen Yetkili',
+      tutanak_doc_lang_label: 'Tutanak Dili',
+      tutanak_warning_level_label: 'Uyarı Derecesi',
+      tutanak_level_first: '1. Uyarı (Bilgilendirme)',
+      tutanak_level_final: 'Kesin Uyarı (Sınırda)',
+      tutanak_level_exceeded: 'Devamsızlık Sınırı Aşıldı',
+      tutanak_ref_no: 'Belge No',
+      tutanak_issue_date: 'Düzenleme Tarihi',
+      tutanak_student_info: 'Öğrenci Bilgileri',
+      tutanak_attendance_summary: 'Devam / Devamsızlık Özeti',
+      tutanak_warning_heading: 'Resmi Uyarı Metni',
+      tutanak_warning_body_first: 'Sayın {name} (Öğrenci No: {no}), {dept} bölümü {class} öğrencisi olarak mevcut yoklama kayıtlarına göre toplam {total} ders oturumundan {absent} oturuma mazeretsiz katılmadığınız (izinli: {excused}, katılım oranı: %{rate}) tespit edilmiştir. Üniversite eğitim-öğretim yönetmeliği gereğince derslere düzenli devam etmeniz hususunda tarafınıza birinci uyarı yapılmaktadır.',
+      tutanak_warning_body_final: 'Sayın {name} (Öğrenci No: {no}), {dept} bölümü {class} öğrencisi olarak mevcut yoklama kayıtlarına göre toplam {total} ders oturumundan {absent} oturuma mazeretsiz katılmadığınız (izinli: {excused}, katılım oranı: %{rate}) tespit edilmiştir. Devamsızlık sınırına ulaştığınızdan dolayı bu kesin uyarı tutanağı düzenlenmiştir. Devamsızlığınızın devam etmesi halinde ilgili ders(ler)den devamsızlıktan başarısız sayılacağınız tarafınıza önemle tebliğ olunur.',
+      tutanak_warning_body_exceeded: 'Sayın {name} (Öğrenci No: {no}), {dept} bölümü {class} öğrencisi olarak mevcut yoklama kayıtlarına göre toplam {total} ders oturumundan {absent} oturuma mazeretsiz katılmadığınız (izinli: {excused}, katılım oranı: %{rate}) tespit edilmiştir. Üniversite yönetmeliğinde belirlenen devamsızlık sınırını aştığınız bu tutanak ile kayıt altına alınmıştır. Gerekli resmi işlemler için bölüm başkanlığı veya öğrenci işlerine başvurmanız tarafınıza tebliğ olunur.',
+      tutanak_custom_note_label: 'Ek Açıklama / Özel Uyarı Notu (İsteğe bağlı)',
+      tutanak_custom_note_ph: 'Tutanağa eklemek istediğiniz özel bir uyarı veya karar notu yazabilirsiniz...',
+      tutanak_missed_table_title: 'Devamsızlık ve İzin Kayıt Dökümü',
+      tutanak_no_missed_rows: 'Seçili filtre aralığında devamsızlık veya izin kaydı bulunmamaktadır.',
+      tutanak_sig_officer: 'Tebliğ Eden / Yetkili',
+      tutanak_sig_student: 'Tebellüğ Eden / Öğrenci',
+      tutanak_sig_line: 'İmza / Tarih',
+      tutanak_print_pdf: 'Yazdır / PDF Kaydet',
+      tutanak_copy_text: 'Metni Kopyala',
+      tutanak_export_excel: 'Tutanak (.xlsx)',
+      tutanak_copied: 'Uyarı tutanağı metni panoya kopyalandı!',
+      tutanak_bulk_print_btn: 'Riskli Tutanakları Yazdır',
+      tutanak_bulk_none: 'Belirlenen uyarı eşiğinde (riskli) devamsız öğrenci bulunamadı.',
+      tutanak_popup_blocked: 'Yazdırma penceresi tarayıcı tarafından engellendi. Lütfen açılır pencerelere izin verin.',
+      tutanak_no_records_student: 'Bu öğrenci için henüz kayıtlı yoklama oturumu bulunmamaktadır.',
       filter_date_from: 'Başlangıç Tarihi',
       filter_date_to: 'Bitiş Tarihi',
       quick_today: 'Bugün',
@@ -618,6 +655,43 @@
       absence_ok_badge: 'Normal',
       absence_summary_badge: '{total} students • {risk} at risk',
       absence_empty: 'No attendance sessions available to summarize for these filters.',
+
+      // Official Absence Warning Report (Tutanak)
+      tutanak_btn: 'Warning Report',
+      tutanak_modal_title: 'Official Absence Warning Report',
+      tutanak_doc_title: 'OFFICIAL ABSENCE WARNING REPORT & RECORD',
+      tutanak_doc_subtitle: 'Formal Student Attendance Notification Document',
+      tutanak_default_institution: 'University Student Affairs / Dean Office',
+      tutanak_institution_label: 'Institution / Faculty Name',
+      tutanak_officer_label: 'Issuing Officer',
+      tutanak_doc_lang_label: 'Document Language',
+      tutanak_warning_level_label: 'Warning Level',
+      tutanak_level_first: '1st Warning (Advisory)',
+      tutanak_level_final: 'Final Warning (At Threshold)',
+      tutanak_level_exceeded: 'Absence Limit Exceeded',
+      tutanak_ref_no: 'Document No',
+      tutanak_issue_date: 'Issue Date',
+      tutanak_student_info: 'Student Information',
+      tutanak_attendance_summary: 'Attendance Summary',
+      tutanak_warning_heading: 'Official Warning Statement',
+      tutanak_warning_body_first: 'Dear {name} (Student No: {no}), enrolled in {dept} ({class}), according to official attendance records you have missed {absent} out of {total} recorded sessions without excuse (excused: {excused}, attendance rate: {rate}%). In accordance with university academic regulations, this first formal warning is issued to remind you of mandatory class attendance.',
+      tutanak_warning_body_final: 'Dear {name} (Student No: {no}), enrolled in {dept} ({class}), according to official attendance records you have missed {absent} out of {total} recorded sessions without excuse (excused: {excused}, attendance rate: {rate}%). Because you have reached the maximum absence threshold, this final warning report is hereby issued. Continued unexcused absences will result in failure due to non-attendance.',
+      tutanak_warning_body_exceeded: 'Dear {name} (Student No: {no}), enrolled in {dept} ({class}), according to official attendance records you have missed {absent} out of {total} recorded sessions without excuse (excused: {excused}, attendance rate: {rate}%). This official record confirms that you have exceeded the permissible absence limit under university regulations. Please report to the Department Chair or Student Affairs Office immediately.',
+      tutanak_custom_note_label: 'Additional Note / Custom Remark (Optional)',
+      tutanak_custom_note_ph: 'Add any extra disciplinary note or instructions to include in the report...',
+      tutanak_missed_table_title: 'Chronological Absence & Excused Record',
+      tutanak_no_missed_rows: 'No absent or excused records found within the selected filter range.',
+      tutanak_sig_officer: 'Issued By / Authorized Officer',
+      tutanak_sig_student: 'Acknowledged By / Student',
+      tutanak_sig_line: 'Signature / Date',
+      tutanak_print_pdf: 'Print / Save PDF',
+      tutanak_copy_text: 'Copy Text',
+      tutanak_export_excel: 'Report (.xlsx)',
+      tutanak_copied: 'Warning report text copied to clipboard!',
+      tutanak_bulk_print_btn: 'Print At-Risk Reports',
+      tutanak_bulk_none: 'No students currently meet or exceed the absence warning threshold.',
+      tutanak_popup_blocked: 'Print window was blocked by the browser. Please allow pop-ups and try again.',
+      tutanak_no_records_student: 'No recorded attendance sessions exist for this student yet.',
       filter_date_from: 'From Date',
       filter_date_to: 'To Date',
       quick_today: 'Today',
@@ -952,6 +1026,43 @@
       absence_ok_badge: 'طبيعي',
       absence_summary_badge: '{total} طالب • {risk} معرض للخطر',
       absence_empty: 'لا توجد جلسات حضور مطابقة لحساب ملخص الغياب.',
+
+      // Official Absence Warning Report (Tutanak)
+      tutanak_btn: 'محضر غياب',
+      tutanak_modal_title: 'محضر وتقرير إنذار بالغياب',
+      tutanak_doc_title: 'محضر وتقرير إنذار رسمي بالغياب',
+      tutanak_doc_subtitle: 'وثيقة إخطار رسمية بشأن غياب الطالب الأكاديمي',
+      tutanak_default_institution: 'شؤون الطلاب الجامعية / عمادة الكلية',
+      tutanak_institution_label: 'اسم الجامعة / الكلية',
+      tutanak_officer_label: 'المسؤول المُصدر للتقرير',
+      tutanak_doc_lang_label: 'لغة المحضر',
+      tutanak_warning_level_label: 'درجة الإنذار',
+      tutanak_level_first: 'إنذار أول (تنبيه)',
+      tutanak_level_final: 'إنذار نهائي (عند الحد الأقصى)',
+      tutanak_level_exceeded: 'تجاوز حد الغياب المسموح',
+      tutanak_ref_no: 'رقم الوثيقة',
+      tutanak_issue_date: 'تاريخ الإصدار',
+      tutanak_student_info: 'بيانات الطالب',
+      tutanak_attendance_summary: 'ملخص الحضور والغياب',
+      tutanak_warning_heading: 'نص الإنذار الرسمي',
+      tutanak_warning_body_first: 'الطالب/ة {name} (الرقم الجامعي: {no})، المسجل/ة في قسم {dept} ({class})، استناداً إلى سجلات الحضور الرسمية تبيّن تغيّبك عن {absent} جلسة من أصل {total} جلسة دراسية دون عذر (بعذر: {excused}، نسبة الحضور: {rate}%). وعملاً بلوائح التعليم والامتحانات الجامعية، يُوجَّه إليك هذا الإنذار الأول بضرورة الالتزام بالحضور المنتظم.',
+      tutanak_warning_body_final: 'الطالب/ة {name} (الرقم الجامعي: {no})، المسجل/ة في قسم {dept} ({class})، استناداً إلى سجلات الحضور الرسمية تبيّن تغيّبك عن {absent} جلسة من أصل {total} جلسة دراسية دون عذر (بعذر: {excused}، نسبة الحضور: {rate}%). ونظراً لوصولك إلى الحد الأقصى للغياب، يُحرر هذا المحضر كإنذار نهائي، وفي حال استمرار الغياب سيُعد الطالب راسباً بسبب الغياب وفق اللوائح المعمول بها.',
+      tutanak_warning_body_exceeded: 'الطالب/ة {name} (الرقم الجامعي: {no})، المسجل/ة في قسم {dept} ({class})، استناداً إلى سجلات الحضور الرسمية تبيّن تغيّبك عن {absent} جلسة من أصل {total} جلسة دراسية دون عذر (بعذر: {excused}، نسبة الحضور: {rate}%). يُثبت هذا المحضر الرسمي تجاوزك الحد المسموح به للغياب حسب أنظمة الجامعة، ويُرجى مراجعة رئاسة القسم أو شؤون الطلاب فوراً لاستكمال الإجراءات النظامية.',
+      tutanak_custom_note_label: 'ملاحظة إضافية / قرار خاص (اختياري)',
+      tutanak_custom_note_ph: 'يمكنك كتابة ملاحظة إضافية أو توجيه رسمي لإدراجه ضمن المحضر...',
+      tutanak_missed_table_title: 'كشف تفصيلي لجلسات الغياب والإذن',
+      tutanak_no_missed_rows: 'لا توجد سجلات غياب أو إذن ضمن نطاق التصفية المحدد.',
+      tutanak_sig_officer: 'المُبلِّغ / المسؤول المخوّل',
+      tutanak_sig_student: 'المُبلَّغ / توقيع الطالب',
+      tutanak_sig_line: 'التوقيع / التاريخ',
+      tutanak_print_pdf: 'طباعة / حفظ PDF',
+      tutanak_copy_text: 'نسخ النص',
+      tutanak_export_excel: 'تصدير المحضر (.xlsx)',
+      tutanak_copied: 'تم نسخ نص محضر الإنذار إلى الحافظة!',
+      tutanak_bulk_print_btn: 'طباعة محاضر الطلاب الخطرين',
+      tutanak_bulk_none: 'لا يوجد طلاب بلغوا حد التنبيه بالغياب حالياً.',
+      tutanak_popup_blocked: 'تم حظر نافذة الطباعة من قبل المتصفح. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.',
+      tutanak_no_records_student: 'لا توجد جلسات حضور مسجلة لهذا الطالب حتى الآن.',
       filter_date_from: 'من تاريخ',
       filter_date_to: 'إلى تاريخ',
       quick_today: 'اليوم',
@@ -1027,8 +1138,8 @@
     return TRANSLATIONS[def] ? def : 'tr';
   }
 
-  function t(key, params) {
-    const dict = TRANSLATIONS[currentLang] || TRANSLATIONS.tr;
+  function tLang(lang, key, params) {
+    const dict = TRANSLATIONS[lang] || TRANSLATIONS.tr;
     let text = dict[key] !== undefined ? dict[key] : (TRANSLATIONS.tr[key] || key);
     if (params && typeof params === 'object') {
       Object.keys(params).forEach((k) => {
@@ -1036,6 +1147,10 @@
       });
     }
     return text;
+  }
+
+  function t(key, params) {
+    return tLang(currentLang, key, params);
   }
 
   function applyBootstrapDirection(isRtl) {
@@ -1096,15 +1211,15 @@
     }
   }
 
-  function getLocale() {
-    return LOCALES[currentLang] || 'tr-TR';
+  function getLocale(lang) {
+    return LOCALES[lang || currentLang] || 'tr-TR';
   }
 
-  function formatDateTime(isoString) {
+  function formatDateTime(isoString, lang) {
     if (!isoString) return '-';
     try {
       const date = new Date(isoString);
-      return new Intl.DateTimeFormat(getLocale(), {
+      return new Intl.DateTimeFormat(getLocale(lang), {
         year: 'numeric',
         month: 'short',
         day: '2-digit',
@@ -1116,11 +1231,11 @@
     }
   }
 
-  function formatDate(isoString) {
+  function formatDate(isoString, lang) {
     if (!isoString) return '-';
     try {
       const date = new Date(isoString);
-      return new Intl.DateTimeFormat(getLocale(), {
+      return new Intl.DateTimeFormat(getLocale(lang), {
         year: 'numeric',
         month: 'short',
         day: '2-digit'
@@ -1130,25 +1245,26 @@
     }
   }
 
-  function formatGrade(code, customName) {
+  function formatGrade(code, customName, lang) {
     const strCode = String(code ?? '');
     if (customName && customName !== `${strCode}. Sınıf`) {
       return customName;
     }
     if (/^\d+$/.test(strCode)) {
-      return t('grade_label', { n: strCode });
+      return tLang(lang || currentLang, 'grade_label', { n: strCode });
     }
     return customName || strCode;
   }
 
-  function formatSection(s) {
-    return t('section_label', { s });
+  function formatSection(s, lang) {
+    return tLang(lang || currentLang, 'section_label', { s });
   }
 
-  function statusLabel(status) {
-    if (status === 'absent') return t('status_absent');
-    if (status === 'excused') return t('status_excused');
-    return t('status_present');
+  function statusLabel(status, lang) {
+    const l = lang || currentLang;
+    if (status === 'absent') return tLang(l, 'status_absent');
+    if (status === 'excused') return tLang(l, 'status_excused');
+    return tLang(l, 'status_present');
   }
 
   currentLang = detectInitialLang();
@@ -1162,6 +1278,7 @@
     isRtl: () => currentLang === 'ar',
     setLang,
     t,
+    tLang,
     applyTranslations,
     formatDateTime,
     formatDate,
